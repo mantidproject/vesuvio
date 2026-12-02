@@ -259,6 +259,47 @@ class TestModelManagerRegistry(unittest.TestCase):
                     self.manager.subscribe("model", function, parameters, shared, VECTORISED=False)
                 self.assertFalse(self.manager.has_model("model"))
 
+    def test_subscription_accepts_positional_only_x_and_parameters_used_both_ways(self):
+        def model(x, /, A, scale):
+            return A * x / scale
+
+        self.manager.subscribe("model", model, {"A": 2, "scale": 4}, VECTORISED=False)
+        registered = self.manager.get_model("model")
+        self.assertEqual(registered.function(8, 2, 4), 4)
+        self.assertEqual(registered.function(8, **registered.default_parameters), 4)
+
+    def test_subscription_rejects_incompatible_parameter_kinds(self):
+        def positional_only_parameter(x, A, /):
+            return A * x
+
+        def keyword_only_parameter(x, *, A):
+            return A * x
+
+        def variadic_x(*x, A):
+            return A
+
+        def keyword_only_x(*, x, A):
+            return A * x
+
+        def variadic_parameter(x, *A):
+            return x
+
+        def keyword_variadic_parameter(x, **A):
+            return x
+
+        for model in (
+            positional_only_parameter,
+            keyword_only_parameter,
+            variadic_x,
+            keyword_only_x,
+            variadic_parameter,
+            keyword_variadic_parameter,
+        ):
+            with self.subTest(model=model.__name__):
+                with self.assertRaisesRegex(ValueError, "parameter kind"):
+                    self.manager.subscribe(model.__name__, model, {"A": 1}, VECTORISED=False)
+                self.assertFalse(self.manager.has_model(model.__name__))
+
     def test_subscription_rejects_uninspectable_callable(self):
         for error in (TypeError("unsupported callable"), ValueError("invalid signature")):
             with self.subTest(error=type(error).__name__):

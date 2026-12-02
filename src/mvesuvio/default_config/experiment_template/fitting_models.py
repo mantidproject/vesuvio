@@ -181,7 +181,8 @@ def register_fitting_models() -> None:
 
     To add a new fitting model:
     1. Define a StrEnum member in ``FittingModel`` with the model name.
-    2. Define the fitting function in this file.
+    2. Define the fitting function in this file with x first. All remaining
+       parameters must accept both positional and keyword arguments.
     3. Subscribe the function below using ``FittingModel.<YOUR_MODEL>`` as
        the name, and add its defaults, shared parameters, and VECTORISED flag.
        Set VECTORISED=True when the function can act on a 2D NumPy array and

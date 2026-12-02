@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from inspect import signature
+from inspect import Parameter, signature
 from typing import Any
 
 
@@ -64,11 +64,17 @@ class ModelManager:
             raise ValueError("The 'A' amplitude parameter cannot be shared.")
 
         try:
-            parameter_names = list(signature(function).parameters)
+            signature_parameters = list(signature(function).parameters.values())
         except (TypeError, ValueError) as error:
             raise TypeError("Fitting model must have an inspectable signature.") from error
+        parameter_names = [parameter.name for parameter in signature_parameters]
         if not parameter_names or parameter_names[0] != "x":
             raise ValueError("Fitting model must have x as its first parameter.")
+        if signature_parameters[0].kind not in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD):
+            raise ValueError("Fitting model x parameter kind must accept a positional argument.")
+        for parameter in signature_parameters[1:]:
+            if parameter.kind != Parameter.POSITIONAL_OR_KEYWORD:
+                raise ValueError(f"Fitting model parameter kind for {parameter.name!r} must accept positional and keyword arguments.")
         model_parameter_names = parameter_names[1:]
         if model_parameter_names != list(parameters):
             raise ValueError("Default parameter names must match the model signature in order.")
