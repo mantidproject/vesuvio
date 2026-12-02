@@ -59,14 +59,21 @@ class TestGlobalFitBuilder(unittest.TestCase):
             builder.unpack(np.zeros(9))
 
     def test_convolution_grid_interpolates_even_length_and_rejects_asymmetry(self):
-        delta, resolution = GlobalFitBuilder._build_convolution_grid(np.array([-3, -1, 1, 3]), np.array([0, 2, 4, 0]))
-        self.assertEqual(delta, 1.5)
-        np.testing.assert_allclose(resolution, [0, 1.5, 3, 3, 0])
-        delta, resolution = GlobalFitBuilder._build_convolution_grid(np.array([-2, -1, 0, 1, 2]), np.array([0, 1, 3, 1, 0]))
+        delta, resolution = GlobalFitBuilder._build_convolution_grid(np.array([-3, -1, 1, 3]), np.array([1, 2, 4, 5]))
+        self.assertEqual(delta, 2)
+        np.testing.assert_allclose(resolution, [1, 1.5, 3, 4.5, 5])
+        delta, resolution = GlobalFitBuilder._build_convolution_grid(np.array([-3, -2, 0, 2, 3]), np.array([0, 1, 3, 1, 0]))
         self.assertEqual(delta, 1)
         np.testing.assert_array_equal(resolution, [0, 1, 3, 1, 0])
         with self.assertRaisesRegex(ValueError, "symmetric x range"):
             GlobalFitBuilder._build_convolution_grid(np.array([-2, 0, 3]), np.ones(3))
+
+    def test_even_length_convolution_uses_data_spacing(self):
+        x = np.array([[-3, -1, 1, 3]])
+        builder = GlobalFitBuilder(x, np.zeros_like(x), np.ones_like(x), np.array([[1, 2, 4, 5]]), _gauss, self.initial)
+        model_y = np.array([[1, 2, 3, 4]])
+        expected = signal.convolve(model_y[0], [1, 1.5, 3, 4.5, 5], mode="same", method="direct") * 2
+        np.testing.assert_allclose(builder._convolve(model_y)[0], expected)
 
     def test_convolution_matches_row_by_row_direct_convolution(self):
         builder = self.build()

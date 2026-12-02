@@ -85,9 +85,9 @@ class GlobalFitBuilder:
         """Return the step and the resolution sampled on an odd, symmetric grid so its peak is at the center."""
         if not np.isclose(np.min(x), -np.max(x)):
             raise ValueError("The resolution needs to be defined on a symmetric x range.")
-        n_points = x.size if x.size % 2 else x.size + 1
-        x_dense = np.linspace(np.min(x), np.max(x), n_points)
-        return x_dense[1] - x_dense[0], np.interp(x_dense, x, res)
+        delta = x[1] - x[0]
+        x_dense = x if x.size % 2 else np.linspace(x[0] - delta / 2, x[-1] + delta / 2, x.size + 1)
+        return delta, np.interp(x_dense, x, res)
 
     @property
     def parameter_names(self) -> list[str]:
