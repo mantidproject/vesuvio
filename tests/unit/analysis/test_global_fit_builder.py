@@ -455,10 +455,21 @@ class TestGlobalFitBuilderFSE(unittest.TestCase):
 
     def test_fse_term_is_zero_where_q_is_zero(self):
         q = np.ones_like(self.data_y)
-        q[:, 80] = 0.0
+        zero_bin = 64
+        q[:, zero_bin] = 0.0
         builder = self.build(["sigma", "fse_width"], q=q)
-        fse = builder.fse_contribution(builder.initial_vector())
+        reference = self.build(["sigma", "fse_width"])
+        vector = builder.initial_vector()
+        _, reference_fse = reference._model_and_fse_rows(reference.unpack(vector))
+        self.assertTrue(np.all(np.abs(reference_fse[:, zero_bin]) > 1e-4))
+        reference_fse[:, zero_bin] = 0
+        expected = np.array(
+            [np.convolve(row, resolution, mode="same") * (self.x[1] - self.x[0]) for row, resolution in zip(reference_fse, self.res_y)]
+        )
+
+        fse = builder.fse_contribution(vector)
         self.assertTrue(np.all(np.isfinite(fse)))
+        np.testing.assert_allclose(fse, expected, atol=1e-12)
 
     def test_fse_without_q_or_with_wrong_shape_raises(self):
         initial = {"A": 1.5, "x0": 0.0, "sigma": self.sigma, FSE_INTENSITY_PARAMETER: 1.0}

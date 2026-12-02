@@ -51,9 +51,9 @@ class TestFSECorrectionHelpers(unittest.TestCase):
         self.assertEqual(
             save_nexus.call_args_list,
             [
-                call(InputWorkspace=ws_corrected_resolution, Filename=f"{output_directory}/candidate_corr_ws_resolution.nxs"),
-                call(InputWorkspace=ws_corrected_joy, Filename=f"{output_directory}/candidate_corr_joy.nxs"),
-                call(InputWorkspace=ws_joy_avg, Filename=f"{output_directory}/candidate_corr_joy_avg.nxs"),
+                call(InputWorkspace=ws_corrected_resolution, Filename=str(output_directory / "candidate_corr_ws_resolution.nxs")),
+                call(InputWorkspace=ws_corrected_joy, Filename=str(output_directory / "candidate_corr_joy.nxs")),
+                call(InputWorkspace=ws_joy_avg, Filename=str(output_directory / "candidate_corr_joy_avg.nxs")),
             ],
         )
 
