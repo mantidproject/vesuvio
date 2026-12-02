@@ -74,5 +74,6 @@ class TestFitting(unittest.TestCase):
             if ws_name.startswith("bench"):
                 tol = 1e-3
                 result_name = ws_name.replace("bench_front_0_", "result_front_0_corr_", 1)
+                result_name = result_name.replace("_gauss_", f"_{FittingModel.GAUSS}_", 1)
                 result, _ = CompareWorkspaces(ws_name, result_name, Tolerance=tol)
                 self.assertTrue(result, f"Comparison failed for workspace: {ws_name}")
