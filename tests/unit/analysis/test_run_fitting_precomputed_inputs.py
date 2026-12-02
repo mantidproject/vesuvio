@@ -12,6 +12,34 @@ from mvesuvio.util.files_manager import FilesManager
 
 
 class TestLocalFittingModels(unittest.TestCase):
+    def test_workbench_execution_loads_sibling_experiment_files(self):
+        template = Path(__file__).resolve().parents[3] / "src/mvesuvio/default_config/experiment_template"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "fitting_models.py").write_text(
+                "class FittingModel:\n    GAUSS = 'local model'\n\ndef register_fitting_models():\n    pass\n"
+            )
+            (directory / "run_reduction.py").write_text(
+                "class BackwardAnalysisInputs:\n    pass\n\nclass ForwardAnalysisInputs:\n    pass\n"
+            )
+            for script, module_name in (
+                (script, module_name)
+                for script in ("run_fitting", "run_fse_correction")
+                for module_name in ("__main__", "mantidqt.widgets.codeeditor.execution")
+            ):
+                with (
+                    self.subTest(script=script, module_name=module_name),
+                    patch("mvesuvio.util.general_helpers.get_workspace_name_candidates", return_value=[]),
+                    patch("mvesuvio.util.general_helpers.make_summarised_log_file") as summarise,
+                    patch.object(FilesManager, "get_fse_correction_outputs_dir", return_value=directory),
+                ):
+                    script_path = directory / f"{script}.py"
+                    script_path.write_text((template / script_path.name).read_text())
+                    namespace = runpy.run_path(str(script_path), run_name=module_name)
+                    inputs_name = "ForwardFittingInputs" if script == "run_fitting" else "ForwardFSEFittingInputs"
+                    self.assertEqual(namespace[inputs_name].fitting_model, "local model")
+                    summarise.assert_called_once()
+
     def test_package_import_errors_are_not_retried_as_script_imports(self):
         real_import = builtins.__import__
 

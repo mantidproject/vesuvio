@@ -26,7 +26,7 @@ from mvesuvio.util.general_helpers import extractWS
 from mvesuvio.util.global_fit_builder import FSE_INTENSITY_PARAMETER, GlobalFitWithFSEBuilder
 from mvesuvio.util.model_manager import model_manager
 
-if TYPE_CHECKING or __package__:
+if TYPE_CHECKING or (__package__ and __name__ != "mantidqt.widgets.codeeditor.execution"):
     from .fitting_models import FittingModel, register_fitting_models
     from .run_reduction import BackwardAnalysisInputs, ForwardAnalysisInputs
 else:
@@ -51,7 +51,7 @@ class BackwardFSEFittingInputs(BackwardAnalysisInputs):
 class ForwardFSEFittingInputs(ForwardAnalysisInputs):
     run_this_fitting_type = True
     fitting_model = FittingModel.GAUSS
-    fit_fse_with = FSEFitWith.TIED_TO_MODEL
+    fit_fse_with = FSEFitWith.FREE_UNSHARED
     initial_fse_width = 3.0
     tie_fse_width_to_model_param = "sigma"
 
@@ -93,9 +93,13 @@ def run_fse_fitting(
         VECTORISED=definition.VECTORISED,
     )
 
+    initial_vector = builder.initial_vector()
+    initial_cost = builder.cost_function(initial_vector)
+    # Normalize large objectives without shrinking an already small unweighted cost.
+    cost_scale = max(1.0, min(initial_cost, np.count_nonzero(builder.valid)))
     result = minimize(
-        builder.cost_function,
-        builder.initial_vector(),
+        lambda parameters: builder.cost_function(parameters) / cost_scale,
+        initial_vector,
         method="SLSQP",
         constraints=[NonlinearConstraint(builder.constraint_function, 0, np.inf)],
         bounds=builder.optimizer_bounds(),
@@ -104,6 +108,11 @@ def run_fse_fitting(
     if not result.success:
         raise RuntimeError(f"FSE fit failed for {ws_joy.name()}: {result.message}")
 
+    result.fun = builder.cost_function(result.x)
+    if getattr(result, "jac", None) is not None:
+        result.jac *= cost_scale
+    if getattr(result, "multipliers", None) is not None:
+        result.multipliers *= cost_scale
     covariance = builder.parameter_covariance(result.x)
     degrees_of_freedom = max(int(np.count_nonzero(builder.valid)) - result.x.size, 1)
     reduced_chi2 = builder.cost_function(result.x) / degrees_of_freedom

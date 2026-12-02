@@ -146,6 +146,16 @@ class TestHandleConfig(unittest.TestCase):
             self.assertTrue(Path(tempdir, "experiment_template", "run_reduction.py").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "run_fse_correction.py").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "run_fitting.py").exists())
+            self.assertTrue(Path(tempdir, "experiment_template", "fitting_models.py").exists())
+
+    def test_refresh_config_dir_and_contents_preserves_custom_fitting_models(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            models_path = Path(tempdir, "experiment_template", "fitting_models.py")
+            models_path.parent.mkdir()
+            models_path.write_text("custom models")
+            with patch.object(handle_config, "USER_CONFIG_PATH", Path(tempdir)):
+                handle_config.refresh_config_dir_and_contents()
+            self.assertEqual(models_path.read_text(), "custom models")
 
     def test_refresh_config_dir_and_contents_overwrites_fse_correction_file(self):
         with tempfile.TemporaryDirectory() as tempdir:

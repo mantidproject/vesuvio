@@ -8,6 +8,7 @@ PLOTS_CONFIG_PATH = PACKAGE_CONFIG_PATH / "vesuvio.plots.mplstyle"
 
 COPY_IF_NOT_PRESENT = {
     "ip_files": "dir",
+    "experiment_template/fitting_models.py": "file",
     "experiment_template/script_to_create_figures.py": "file",
     "vesuvio.plots.mplstyle": "file",
 }

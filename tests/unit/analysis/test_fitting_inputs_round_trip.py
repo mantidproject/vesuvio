@@ -6,6 +6,7 @@ from unittest.mock import Mock, call, patch
 import numpy as np
 from mantid.simpleapi import AnalysisDataService, CreateWorkspace, GroupWorkspaces, RenameWorkspace, SaveNexus, mtd
 
+from mvesuvio.default_config.experiment_template.fitting_models import _gauss
 from mvesuvio.default_config.experiment_template.run_fitting import ForwardFittingInputs, run_y_space_reduction_and_fit
 from mvesuvio.default_config.experiment_template.run_fse_correction import (
     BackwardFSEFittingInputs,
@@ -178,6 +179,52 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
         save_results.assert_not_called()
         subtract.assert_not_called()
         save_corrected.assert_not_called()
+
+    def test_fse_fit_converges_with_large_weighted_cost(self):
+        x = np.tile(np.linspace(-25, 25, 100), (3, 1))
+        resolution = np.exp(-(x**2) / 8) / np.sqrt(8 * np.pi)
+        errors = np.full_like(x, 0.001)
+        q = np.full_like(x, 50.0)
+
+        reference = GlobalFitWithFSEBuilder(
+            x,
+            np.ones_like(x),
+            errors,
+            resolution,
+            _gauss,
+            {"A": 1, "x0": 0, "sigma": 5},
+            ("sigma",),
+            q=q,
+            model_width_parameter="sigma",
+            VECTORISED=True,
+        )
+        parameters = reference.initial_vector()
+        parameters[0] = 4.6
+        parameters[4:7] = [0.8, 1.05, 1.2]
+        parameters[7:] = [-0.2, 0.3, 0.5]
+        y = reference.convolved_model(parameters) + np.random.default_rng(1).normal(0, 0.001, x.shape)
+        ws_joy = Mock()
+        ws_joy.name.return_value = "test_joy"
+        ws_q = Mock()
+        ws_q.extractY.return_value = q
+        ws_fse = Mock()
+
+        with (
+            patch(
+                "mvesuvio.default_config.experiment_template.run_fse_correction.extractWS",
+                side_effect=[(x, y, errors), (x, resolution, errors)],
+            ),
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.save_fse_fit_results", return_value=(None, None, ws_fse)),
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.subtract_fse_contribution"),
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.fitting_helpers.create_table_for_fse_fit_parameters"),
+        ):
+            builder, result = run_fse_fitting(Mock(), ws_joy, ws_q, ForwardFSEFittingInputs, "test_corr_joy")
+
+        self.assertTrue(result.success, result.message)
+        self.assertLess(builder.cost_function(result.x), 300)
+        self.assertGreaterEqual(builder.constraint_function(result.x).min(), -1e-8)
+        self.assertAlmostEqual(result.fun, builder.cost_function(result.x))
+        self.assertAlmostEqual(result.x[0], 4.6, delta=0.1)
 
     def test_fse_fitting_respects_registered_vectorisation(self):
         x = np.tile(np.linspace(-10, 10, 21), (2, 1))

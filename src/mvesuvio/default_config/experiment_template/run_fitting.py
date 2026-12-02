@@ -9,7 +9,7 @@ from mvesuvio.globals import CORRECTED_WORKSPACE_SUFFIX, JOY_AVG_WORKSPACE_SUFFI
 from mvesuvio.util import general_helpers
 from mvesuvio.util.files_manager import FilesManager
 
-if TYPE_CHECKING or __package__:
+if TYPE_CHECKING or (__package__ and __name__ != "mantidqt.widgets.codeeditor.execution"):
     from .fitting_models import FittingModel, register_fitting_models
     from .run_reduction import BackwardAnalysisInputs, ForwardAnalysisInputs
 else:
