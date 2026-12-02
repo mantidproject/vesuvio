@@ -634,13 +634,13 @@ def y_space_reduction(
     Integration(ws_joy_rebin, OutputWorkspace="temp_integral")
     ws_joy_rebin = Divide(LHSWorkspace=ws_joy_rebin, RHSWorkspace="temp_integral", OutputWorkspace=ws_joy_rebin.name() + "_norm")
 
+    if inputs.do_symmetrisation:
+        ws_joy_rebin = symmetrize_weighted_mean(ws_joy_rebin)
+
     # Weighted average over spectra
     ws_joy_rebin_avg = SumSpectra(
         InputWorkspace=ws_joy_rebin, WeightedSum=True, MultiplyBySpectra=False, OutputWorkspace=ws_joy_rebin.name() + "_avg"
     )
-
-    if inputs.do_symmetrisation:
-        ws_joy_rebin_avg = symmetrize_weighted_mean(ws_joy_rebin_avg)
 
     DeleteWorkspace("temp_integral")
     return ws_joy_rebin, ws_joy_rebin_avg, ws_q_rebin
@@ -713,12 +713,12 @@ def replace_zeros_with_ncp(ws, ncp):
 
 def symmetrize_weighted_mean(ws):
     """
-    Symmetrizes workspace using Mantid WeightedMean on two workspaces:
+    Symmetrizes each spectrum using Mantid WeightedMean on two workspaces:
     one with the lhs of zero reflected onto the rhs and one with the rhs reflected onto the lhs.
     Needs to have symmetric binning.
     """
     dataX, dataY, dataE = extractWS(ws)
-    np.testing.assert_allclose(dataX, -np.flip(dataX, axis=1), atol=1e-8, err_msg="symmetrisatino range is not symmetric around zero.")
+    np.testing.assert_allclose(dataX, -np.flip(dataX, axis=1), atol=1e-8, err_msg="symmetrisation range is not symmetric around zero.")
 
     nbins = dataY.shape[1]
     half = nbins // 2
