@@ -91,7 +91,7 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
                 ),
                 patch(
                     "mvesuvio.default_config.experiment_template.run_fse_correction.minimize",
-                    side_effect=lambda _, parameters, **kwargs: SimpleNamespace(x=parameters),
+                    side_effect=lambda _, parameters, **kwargs: SimpleNamespace(x=parameters, success=True),
                 ),
                 patch(
                     "mvesuvio.default_config.experiment_template.run_fse_correction.save_fse_fit_results",
@@ -127,6 +127,57 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
                 FSEFitWith.TIED_TO_MODEL: [],
             }
             self.assertEqual(width_names, expected_width_names[fit_with])
+
+    def test_failed_fse_fit_does_not_publish_or_save_results(self):
+        x = np.ones((1, 3))
+        ws_joy = Mock()
+        ws_joy.name.return_value = "candidate_joy"
+        ws_q = Mock()
+        ws_q.extractY.return_value = x
+        workspaces = {
+            "candidate_ws_resolution": Mock(),
+            "candidate_joy": ws_joy,
+            "candidate_q": ws_q,
+            "candidate_corr_joy": Mock(),
+        }
+        builder = Mock()
+        builder.valid = np.ones_like(x, dtype=bool)
+        builder.cost_function.return_value = 1.0
+        builder.reporting_parameters.return_value = ([], [], [])
+        result = SimpleNamespace(x=np.array([1.0]), success=False, message="Iteration limit reached")
+
+        with (
+            patch("mvesuvio.util.general_helpers.get_workspace_name_candidates", return_value=["candidate"]),
+            patch(
+                "mvesuvio.default_config.experiment_template.run_fse_correction.AnalysisDataService",
+                Mock(doesExist=workspaces.__contains__),
+            ),
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.mtd", workspaces),
+            patch(
+                "mvesuvio.default_config.experiment_template.run_fse_correction.extractWS",
+                side_effect=[(x, x, x), (x, x, x)],
+            ),
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.GlobalFitWithFSEBuilder", return_value=builder),
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.minimize", return_value=result),
+            patch(
+                "mvesuvio.default_config.experiment_template.run_fse_correction.fitting_helpers.create_table_for_fse_fit_parameters"
+            ) as create_table,
+            patch(
+                "mvesuvio.default_config.experiment_template.run_fse_correction.save_fse_fit_results",
+                return_value=(None, None, Mock()),
+            ) as save_results,
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.subtract_fse_contribution") as subtract,
+            patch("mvesuvio.default_config.experiment_template.run_fse_correction.save_fse_corrected_outputs") as save_corrected,
+            self.assertRaisesRegex(RuntimeError, "Iteration limit reached"),
+        ):
+            run_fse_correction_for_inputs(ForwardFSEFittingInputs)
+
+        builder.parameter_covariance.assert_not_called()
+        builder.reporting_parameters.assert_not_called()
+        create_table.assert_not_called()
+        save_results.assert_not_called()
+        subtract.assert_not_called()
+        save_corrected.assert_not_called()
 
     def test_fse_fitting_respects_registered_vectorisation(self):
         x = np.tile(np.linspace(-10, 10, 21), (2, 1))

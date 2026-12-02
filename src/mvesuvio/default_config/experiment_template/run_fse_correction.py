@@ -101,6 +101,9 @@ def run_fse_fitting(
         bounds=builder.optimizer_bounds(),
         options={"maxiter": 2000, "ftol": 1e-10, "disp": True},
     )
+    if not result.success:
+        raise RuntimeError(f"FSE fit failed for {ws_joy.name()}: {result.message}")
+
     covariance = builder.parameter_covariance(result.x)
     degrees_of_freedom = max(int(np.count_nonzero(builder.valid)) - result.x.size, 1)
     reduced_chi2 = builder.cost_function(result.x) / degrees_of_freedom
