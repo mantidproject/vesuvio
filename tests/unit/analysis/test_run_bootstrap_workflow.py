@@ -1,3 +1,5 @@
+import runpy
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,12 +8,31 @@ from unittest.mock import Mock, call, patch
 
 from mvesuvio.default_config.experiment_template import run_bootstrap
 from mvesuvio.globals import ScatteringType
+from mvesuvio.util import handle_config
 from mvesuvio.util.files_manager import FilesManager
+from mvesuvio.util.model_manager import model_manager
 
 
 class TestBootstrapWorkflow(unittest.TestCase):
     def tearDown(self):
         FilesManager.reset_experiment_dir()
+
+    def test_refreshed_bootstrap_and_fitting_share_experiment_models(self):
+        with (
+            tempfile.TemporaryDirectory() as temp_dir,
+            patch.object(handle_config, "USER_CONFIG_PATH", Path(temp_dir)),
+            patch.object(model_manager, "_models", {}),
+            patch.dict(sys.modules),
+        ):
+            handle_config.refresh_config_dir_and_contents()
+            experiment = Path(temp_dir) / "experiment_template"
+            bootstrap = runpy.run_path(str(experiment / "run_bootstrap.py"), run_name="bootstrap_test")
+            runpy.run_path(str(bootstrap["RUN_FSE_CORRECTION_PATH"]), run_name="correction_test")
+            model = model_manager.get_model("GAUSS")
+
+            runpy.run_path(str(experiment / "run_fitting.py"), run_name="fitting_test")
+
+            self.assertIs(model_manager.get_model("GAUSS").function, model.function)
 
     def test_runs_correction_between_reduction_and_fitting(self):
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -33,7 +33,7 @@ class TestBootstrap(unittest.TestCase):
         AnalysisDataService.clear()
 
     def test_bootstrap_routine(self):
-        bootstrap_script = handle_config.PACKAGE_CONFIG_PATH / "experiment_template" / "run_bootstrap.py"
+        bootstrap_script = handle_config.USER_CONFIG_PATH / "experiment_template" / "run_bootstrap.py"
         namespace = runpy.run_path(str(bootstrap_script), run_name="test_bootstrap_run_bootstrap")
 
         with patch("matplotlib.pyplot.show"), patch("matplotlib.pyplot.savefig"), patch("matplotlib.figure.Figure.savefig"):

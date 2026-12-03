@@ -144,6 +144,7 @@ class TestHandleConfig(unittest.TestCase):
             self.assertTrue(Path(tempdir, "vesuvio.plots.mplstyle").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "script_to_create_figures.py").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "run_reduction.py").exists())
+            self.assertTrue(Path(tempdir, "experiment_template", "run_bootstrap.py").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "run_fse_correction.py").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "run_fitting.py").exists())
             self.assertTrue(Path(tempdir, "experiment_template", "fitting_models.py").exists())
@@ -156,6 +157,15 @@ class TestHandleConfig(unittest.TestCase):
             with patch.object(handle_config, "USER_CONFIG_PATH", Path(tempdir)):
                 handle_config.refresh_config_dir_and_contents()
             self.assertEqual(models_path.read_text(), "custom models")
+
+    def test_refresh_config_dir_and_contents_preserves_custom_bootstrap(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            script_path = Path(tempdir, "experiment_template", "run_bootstrap.py")
+            script_path.parent.mkdir()
+            script_path.write_text("custom bootstrap")
+            with patch.object(handle_config, "USER_CONFIG_PATH", Path(tempdir)):
+                handle_config.refresh_config_dir_and_contents()
+            self.assertEqual(script_path.read_text(), "custom bootstrap")
 
     def test_refresh_config_dir_and_contents_overwrites_fse_correction_file(self):
         with tempfile.TemporaryDirectory() as tempdir:

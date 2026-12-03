@@ -17,6 +17,7 @@ ALWAYS_COPY = {
     "experiment_template/run_reduction.py": "file",
     "experiment_template/run_fitting.py": "file",
     "experiment_template/run_fse_correction.py": "file",
+    "experiment_template/run_bootstrap.py": "file",
 }
 
 
