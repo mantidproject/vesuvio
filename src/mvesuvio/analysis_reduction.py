@@ -260,6 +260,9 @@ class VesuvioAnalysisRoutine(PythonAlgorithm):
             CloneWorkspace(InputWorkspace=self._workspace_for_corrections.name(), OutputWorkspace="next_iteration")
             self._correct_for_gamma_and_multiple_scattering("next_iteration")
 
+            # Need to reset errors to zero on bootstrap samples that have all zero errors
+            self._reset_original_zero_errors_to_zero("next_iteration")
+
             # Need to remask columns of output of corrections
             self._remask_columns_with_zeros("next_iteration")
 
@@ -387,8 +390,18 @@ class VesuvioAnalysisRoutine(PythonAlgorithm):
             self.log().notice(f"Skip spectrum {int(spectrum_number):3d}")
             return
 
+        data_y = self._dataY[self._row_being_fit]
+        data_e = self._dataE[self._row_being_fit]
+        valid = data_y != 0
+        objective_scale = 1.0
+        objective = self._error_function
+        if np.all(data_e[valid] == 0):
+            # Keep the unweighted objective comparable across signal magnitudes.
+            objective_scale = np.sum(data_y[valid] ** 2)
+            objective = lambda pars: self._error_function(pars) / objective_scale
+
         result = scipy.optimize.minimize(
-            self._error_function,
+            objective,
             self._initial_fit_parameters,
             method="SLSQP",
             bounds=self._initial_fit_bounds,
@@ -399,7 +412,7 @@ class VesuvioAnalysisRoutine(PythonAlgorithm):
 
         # Pass fit parameters to results table
         noDegreesOfFreedom = len(self._dataY[self._row_being_fit]) - len(fitPars)
-        normalised_chi2 = result["fun"] / noDegreesOfFreedom
+        normalised_chi2 = result["fun"] * objective_scale / noDegreesOfFreedom
         spectrum_number = self._instrument_params[self._row_being_fit, 0]
         tableRow = np.hstack((spectrum_number, fitPars, normalised_chi2))
         self._table_fit_results.addRow(tableRow)
@@ -566,6 +579,12 @@ class VesuvioAnalysisRoutine(PythonAlgorithm):
         for row in range(ws_to_remask.getNumberHistograms()):
             ws_to_remask.dataY(row)[self._zero_columns_boolean_mask] = 0
             ws_to_remask.dataE(row)[self._zero_columns_boolean_mask] = 0
+
+    def _reset_original_zero_errors_to_zero(self, ws_name):
+        original_errors = self._workspace_for_corrections.extractE()
+        workspace = mtd[ws_name]
+        for row in range(workspace.getNumberHistograms()):
+            workspace.dataE(row)[original_errors[row] == 0] = 0
 
     def _correct_for_gamma_and_multiple_scattering(self, ws_name):
         if self._gamma_correction:

@@ -1,9 +1,12 @@
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from mantid.api import AnalysisDataService
 from mantid.kernel import logger
 from mantid.simpleapi import SaveAscii, mtd
 
+import mvesuvio
+from mvesuvio import ConfigArgInputs
 from mvesuvio.analysis_fitting import FitInYSpace
 from mvesuvio.globals import CORRECTED_WORKSPACE_SUFFIX, JOY_AVG_WORKSPACE_SUFFIX, JOY_WORKSPACE_SUFFIX, RESOLUTION_WORKSPACE_SUFFIX
 from mvesuvio.util import general_helpers
@@ -125,7 +128,11 @@ def run_y_space_reduction_and_fit(
     return False
 
 
-def run_fitting() -> None:
+def run_fitting(configure_with_main: bool = True) -> None:
+    if configure_with_main:
+        FilesManager.reset_experiment_dir()
+        mvesuvio.main(ConfigArgInputs(experiment_dir=str(Path(__file__).parent), ip_dir=""))
+
     if BackwardFittingInputs.run_this_fitting_type:
         run_y_space_reduction_and_fit(BackwardFittingInputs)
     if ForwardFittingInputs.run_this_fitting_type:

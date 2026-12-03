@@ -203,6 +203,7 @@ class ForwardAnalysisInputs:
 
 def run_reduction(configure_with_main: bool = True):
     if configure_with_main:
+        FilesManager.reset_experiment_dir()
         mvesuvio.main(ConfigArgInputs(experiment_dir=str(Path(__file__).parent), ip_dir=""))
 
     back_input_ws = ""

@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from mvesuvio.globals import Tags
@@ -16,14 +17,24 @@ class TestFilesManager(unittest.TestCase):
         read_cached_var.assert_called_once_with("caching.ipfolder")
 
     def test_get_experiment_dir_reads_cached_path_when_not_set(self):
-        with (
-            patch.object(FilesManager, "_experiment_dir", None),
-            patch.object(handle_config, "read_cached_var", return_value="/experiment") as read_cached_var,
-        ):
+        FilesManager.reset_experiment_dir()
+        with patch.object(handle_config, "read_cached_var", return_value="/experiment") as read_cached_var:
             result = FilesManager.get_experiment_dir()
 
         self.assertEqual(result, Path("/experiment"))
         read_cached_var.assert_called_once_with("caching.inputs")
+
+    def test_reset_experiment_dir_restores_cached_path_without_removing_override(self):
+        self.addCleanup(FilesManager.reset_experiment_dir)
+        with TemporaryDirectory() as temp_dir:
+            override = FilesManager.set_experiment_dir(Path(temp_dir) / "override")
+            with patch.object(handle_config, "read_cached_var", return_value="/cached/experiment") as read_cached_var:
+                self.assertEqual(FilesManager.get_experiment_dir(), override)
+                read_cached_var.assert_not_called()
+                FilesManager.reset_experiment_dir()
+                self.assertEqual(FilesManager.get_experiment_dir(), Path("/cached/experiment"))
+                read_cached_var.assert_called_once_with("caching.inputs")
+            self.assertTrue(override.is_dir())
 
     def test_detector_filename_includes_experiment_kind_and_detector_tag(self):
         with patch.object(handle_config, "get_experiment_name", return_value="experiment"):

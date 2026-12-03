@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -6,6 +7,8 @@ from mantid.kernel import logger
 from mantid.simpleapi import mtd
 from scipy.optimize import NonlinearConstraint, OptimizeResult, minimize
 
+import mvesuvio
+from mvesuvio import ConfigArgInputs
 from mvesuvio.globals import (
     CORRECTED_WORKSPACE_SUFFIX,
     JOY_AVG_WORKSPACE_SUFFIX,
@@ -174,7 +177,11 @@ def run_fse_correction_for_inputs(
         )
 
 
-def run_fse_correction() -> None:
+def run_fse_correction(configure_with_main: bool = True) -> None:
+    if configure_with_main:
+        FilesManager.reset_experiment_dir()
+        mvesuvio.main(ConfigArgInputs(experiment_dir=str(Path(__file__).parent), ip_dir=""))
+
     for fitting_inputs in (BackwardFSEFittingInputs, ForwardFSEFittingInputs):
         if fitting_inputs.run_this_fitting_type:
             run_fse_correction_for_inputs(fitting_inputs)

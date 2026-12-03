@@ -1,4 +1,5 @@
 import builtins
+import importlib
 import runpy
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from mvesuvio.util.files_manager import FilesManager
 
 class TestLocalFittingModels(unittest.TestCase):
     def test_workbench_execution_loads_sibling_experiment_files(self):
+        self.addCleanup(FilesManager.reset_experiment_dir)
         template = Path(__file__).resolve().parents[3] / "src/mvesuvio/default_config/experiment_template"
         with tempfile.TemporaryDirectory() as temp_dir:
             directory = Path(temp_dir)
@@ -31,14 +33,37 @@ class TestLocalFittingModels(unittest.TestCase):
                     self.subTest(script=script, module_name=module_name),
                     patch("mvesuvio.util.general_helpers.get_workspace_name_candidates", return_value=[]),
                     patch("mvesuvio.util.general_helpers.make_summarised_log_file") as summarise,
+                    patch("mvesuvio.util.handle_config.read_cached_var", return_value="/cached/experiment"),
+                    patch("mvesuvio.main") as configure,
                     patch.object(FilesManager, "get_fse_correction_outputs_dir", return_value=directory),
                 ):
                     script_path = directory / f"{script}.py"
                     script_path.write_text((template / script_path.name).read_text())
+                    FilesManager.set_experiment_dir(directory / "old_override")
+                    configure.side_effect = lambda _: self.assertEqual(FilesManager.get_experiment_dir(), Path("/cached/experiment"))
                     namespace = runpy.run_path(str(script_path), run_name=module_name)
                     inputs_name = "ForwardFittingInputs" if script == "run_fitting" else "ForwardFSEFittingInputs"
                     self.assertEqual(namespace[inputs_name].fitting_model, "local model")
+                    configure.assert_called_once()
+                    self.assertEqual(configure.call_args.args[0].experiment_dir, str(directory))
                     summarise.assert_called_once()
+
+    def test_fitting_workflows_preserve_override_when_configuration_is_disabled(self):
+        self.addCleanup(FilesManager.reset_experiment_dir)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for script, inputs_prefix in (("run_fitting", "Fitting"), ("run_fse_correction", "FSEFitting")):
+                with self.subTest(script=script):
+                    module = importlib.import_module(f"mvesuvio.default_config.experiment_template.{script}")
+                    FilesManager.set_experiment_dir(temp_dir)
+                    with (
+                        patch("mvesuvio.main") as configure,
+                        patch.object(getattr(module, f"Backward{inputs_prefix}Inputs"), "run_this_fitting_type", False),
+                        patch.object(getattr(module, f"Forward{inputs_prefix}Inputs"), "run_this_fitting_type", False),
+                        patch("mvesuvio.util.general_helpers.make_summarised_log_file"),
+                    ):
+                        getattr(module, script)(configure_with_main=False)
+                        configure.assert_not_called()
+                        self.assertEqual(FilesManager.get_experiment_dir(), Path(temp_dir))
 
     def test_package_import_errors_are_not_retried_as_script_imports(self):
         real_import = builtins.__import__
@@ -61,7 +86,7 @@ class TestLocalFittingModels(unittest.TestCase):
 class TestRunFittingPrecomputedInputs(unittest.TestCase):
     def tearDown(self):
         AnalysisDataService.clear()
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
 
     @patch("mvesuvio.default_config.experiment_template.run_fitting.SaveAscii")
     @patch("mvesuvio.default_config.experiment_template.run_fitting.FitInYSpace")
@@ -243,7 +268,7 @@ class TestRunFittingPrecomputedInputs(unittest.TestCase):
                 patch.object(ForwardFittingInputs, "run_this_fitting_type", True),
                 patch("mvesuvio.default_config.experiment_template.run_fitting.logger") as logger,
             ):
-                run_fitting()
+                run_fitting(configure_with_main=False)
 
             mock_fit_class.assert_not_called()
             logger.warning.assert_called_once()

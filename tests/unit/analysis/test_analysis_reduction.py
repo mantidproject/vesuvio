@@ -1064,6 +1064,49 @@ class TestAnalysisReduction(unittest.TestCase):
         # Check masked row is correctly ignored
         np.testing.assert_allclose(synthetic_ncp[-1], np.zeros(synthetic_ncp.shape[-1]))
 
+    def test_fit_neutron_compton_profiles_to_row_with_zero_errors(self):
+        alg = VesuvioAnalysisRoutine()
+        alg._masses = np.array([1])
+        alg._instrument_params = np.array([[144, 144, 54.1686, -0.41, 11.005, 0.720184]])
+        alg._resolution_params = load_resolution(alg._instrument_params)
+        alg._initial_fit_parameters = np.array([0.01, 5.2, 0.0])
+        alg._initial_fit_bounds = [[0, None], [3, 6], [-2, 2]]
+        alg._constraints = ()
+        alg._table_fit_results = MagicMock()
+        alg._profiles_table = MagicMock(column=MagicMock(return_value=["1"]))
+        alg._fit_parameters = np.zeros((1, 5))
+        alg._row_being_fit = 0
+        alg._dataX = np.arange(113, 430, 2).reshape(1, -1)
+        alg._set_kinematic_arrays(alg._dataX)
+        alg._set_gaussian_resolution()
+        alg._set_lorentzian_resolution()
+        alg._set_y_space_arrays()
+
+        expected = np.array([0.02, 4.0, 0.5])
+        ncp, _ = alg._neutron_compton_profiles(expected)
+        alg._dataY = ncp.copy()
+        alg._dataY[:, :10] = 0
+        alg._dataE = np.zeros_like(alg._dataY)
+        alg._dataE[:, :10] = 1  # Errors in masked bins must not affect the fit.
+        ncp_total = np.zeros_like(alg._dataY)
+        alg._fit_profiles_workspaces = {
+            "1": MagicMock(dataY=lambda row: np.zeros_like(alg._dataY[row])),
+            "total": MagicMock(dataY=lambda row: ncp_total[row]),
+        }
+        alg._fit_fse_workspaces = {
+            "1": MagicMock(dataY=lambda row: np.zeros_like(alg._dataY[row])),
+            "total": MagicMock(dataY=lambda row: np.zeros_like(alg._dataY[row])),
+        }
+
+        initial_error = alg._error_function(alg._initial_fit_parameters)
+        alg._fit_neutron_compton_profiles_to_row()
+        fitted = alg._fit_parameters[0, 1:4]
+        final_error = alg._error_function(fitted)
+
+        self.assertLess(final_error, initial_error * 1e-4)
+        np.testing.assert_allclose(fitted, expected, rtol=0.01, atol=0.01)
+        np.testing.assert_allclose(alg._fit_parameters[0, -1], final_error / (alg._dataY.shape[1] - len(fitted)), rtol=1e-10, atol=0)
+
     def test_fit_neutron_compton_profiles_to_row_with_masked_tof(self):
         alg = VesuvioAnalysisRoutine()
         alg._masses = np.array([1])
@@ -1127,6 +1170,7 @@ class TestAnalysisReduction(unittest.TestCase):
         alg._initial_fit_bounds = [[0, None], [3, 6], [-1, 1]]
         alg._row_being_fit = 0
         alg._dataY = np.array([[1.0, 1.0, 1.0, 1.0]])
+        alg._dataE = np.ones_like(alg._dataY)
         alg._profiles_table = MagicMock(
             rowCount=MagicMock(return_value=1),
             column=MagicMock(return_value=["1"]),
@@ -1155,6 +1199,8 @@ class TestAnalysisReduction(unittest.TestCase):
 
         self.assertTrue(mock_minimize.called)
         self.assertIs(mock_minimize.call_args.kwargs["constraints"], constraints)
+        self.assertEqual(mock_minimize.call_args.args[0](alg._initial_fit_parameters), alg._error_function(alg._initial_fit_parameters))
+        self.assertEqual(alg._fit_parameters[0, -1], 0.1)
 
     def test_set_gaussian_resolution(self):
 
@@ -1677,6 +1723,7 @@ class TestAnalysisReduction(unittest.TestCase):
         alg._set_means_and_std = Mock()
         alg._replace_zeros_with_ncp_for_corrections = Mock()
         alg._correct_for_gamma_and_multiple_scattering = Mock()
+        alg._reset_original_zero_errors_to_zero = Mock()
         alg._remask_columns_with_zeros = Mock()
         workspaces = {"input_0": Mock(), "input_1": Mock()}
 
@@ -1692,6 +1739,7 @@ class TestAnalysisReduction(unittest.TestCase):
         self.assertEqual(alg._fit_neutron_compton_profiles.call_count, 2)
         alg._replace_zeros_with_ncp_for_corrections.assert_called_once_with()
         alg._correct_for_gamma_and_multiple_scattering.assert_called_once_with("next_iteration")
+        alg._reset_original_zero_errors_to_zero.assert_called_once_with("next_iteration")
         alg._remask_columns_with_zeros.assert_called_once_with("next_iteration")
         rename_workspace.assert_called_once_with(InputWorkspace="next_iteration", OutputWorkspace="input_1")
         clone_workspace.assert_has_calls(
@@ -1700,6 +1748,60 @@ class TestAnalysisReduction(unittest.TestCase):
                 call(InputWorkspace="corrections", OutputWorkspace="next_iteration"),
             ]
         )
+
+    def test_run_restores_original_zero_errors_after_corrections(self):
+        input_name = "zero_error_run_input"
+        gamma_name = "zero_error_run_gamma"
+        ms_name = "zero_error_run_ms"
+        input_errors = np.array([[0, 0, 0], [1, 0, 3]], dtype=float)
+        input_ws = CreateWorkspace(
+            DataX=[1, 2, 3, 1, 2, 3],
+            DataY=[10, 11, 12, 13, 14, 15],
+            DataE=input_errors.flatten(),
+            Nspec=2,
+            OutputWorkspace=input_name,
+        )
+        correction_args = {"DataX": [1, 2, 3, 1, 2, 3], "DataY": [0.1] * 6, "DataE": [0.5] * 6, "Nspec": 2}
+        gamma_ws = CreateWorkspace(**correction_args, OutputWorkspace=gamma_name)
+        ms_ws = CreateWorkspace(**correction_args, OutputWorkspace=ms_name)
+        alg = VesuvioAnalysisRoutine()
+        alg._profiles_table = Mock(rowCount=Mock(return_value=1))
+        alg._name = input_name
+        alg._number_of_iterations = 2
+        alg._workspace_being_fit = input_ws
+        alg._workspace_for_corrections = input_ws
+        alg._zero_columns_boolean_mask = np.zeros(3, dtype=bool)
+        alg._update_workspace_data = Mock()
+        fitted_errors = []
+        fitted_data = []
+        alg._fit_neutron_compton_profiles = Mock(
+            side_effect=lambda: (
+                fitted_errors.append(alg._workspace_being_fit.extractE()),
+                fitted_data.append(alg._workspace_being_fit.extractY()),
+            )
+        )
+        alg._calculate_summed_workspaces = Mock()
+        alg._set_means_and_std = Mock()
+        alg._replace_zeros_with_ncp_for_corrections = Mock()
+        alg._gamma_correction = True
+        alg._multiple_scattering_correction = True
+        alg.create_gamma_workspaces = Mock(return_value=gamma_ws)
+        alg.create_multiple_scattering_workspaces = Mock(return_value=ms_ws)
+
+        try:
+            alg.run()
+            np.testing.assert_array_equal(fitted_errors[0], input_errors)
+            expected_errors = np.sqrt(input_errors**2 + 0.5)
+            expected_errors[input_errors == 0] = 0
+            for errors, data in zip(fitted_errors[1:], fitted_data[1:]):
+                np.testing.assert_allclose(errors, expected_errors)
+                np.testing.assert_allclose(data, input_ws.extractY() - 0.2)
+            self.assertEqual(len(fitted_errors), 3)
+            np.testing.assert_array_equal(input_ws.extractE(), input_errors)
+        finally:
+            for name in (input_name, gamma_name, ms_name, input_name + "_0", input_name + "_1", input_name + "_2"):
+                if mtd.doesExist(name):
+                    mtd.remove(name)
 
     def test_run_requires_at_least_one_profile(self):
         alg = VesuvioAnalysisRoutine()

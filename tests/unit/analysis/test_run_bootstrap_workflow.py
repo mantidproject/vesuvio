@@ -11,7 +11,7 @@ from mvesuvio.util.files_manager import FilesManager
 
 class TestBootstrapWorkflow(unittest.TestCase):
     def tearDown(self):
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
 
     def test_runs_correction_between_reduction_and_fitting(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -59,4 +59,22 @@ class TestBootstrapWorkflow(unittest.TestCase):
 
         self.assertEqual(back_inputs.overwrite_analysis_input_workspace, "back.nxs")
         self.assertEqual(front_inputs.overwrite_analysis_input_workspace, "front.nxs")
-        run_correction.assert_called_once_with()
+        run_correction.assert_called_once_with(configure_with_main=False)
+
+    def test_injects_bootstrap_workspace_paths_into_fitting(self):
+        back_inputs = SimpleNamespace(overwrite_analysis_input_workspace="", minimal_output=False)
+        front_inputs = SimpleNamespace(overwrite_analysis_input_workspace="", minimal_output=False)
+        run_fitting = Mock()
+        namespace = {
+            "BackwardFittingInputs": back_inputs,
+            "ForwardFittingInputs": front_inputs,
+            "run_fitting": run_fitting,
+        }
+        with patch.object(run_bootstrap.runpy, "run_path", return_value=namespace):
+            run_bootstrap._run_fitting_with_injected_workspaces("back.nxs", "front.nxs")
+
+        self.assertEqual(back_inputs.overwrite_analysis_input_workspace, "back.nxs")
+        self.assertEqual(front_inputs.overwrite_analysis_input_workspace, "front.nxs")
+        self.assertTrue(back_inputs.minimal_output)
+        self.assertTrue(front_inputs.minimal_output)
+        run_fitting.assert_called_once_with(configure_with_main=False)

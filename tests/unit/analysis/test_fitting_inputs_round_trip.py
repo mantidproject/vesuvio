@@ -31,7 +31,7 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
 
     def tearDown(self):
         AnalysisDataService.clear()
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
         self.output_dir.cleanup()
 
     def test_fse_fitting_inputs_expose_overridable_routine_and_fse_settings(self):
@@ -406,8 +406,8 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
                 )
 
             fse_fitting.side_effect = create_corrected_joy
-            run_fse_correction()
-            run_fse_correction()
+            run_fse_correction(configure_with_main=False)
+            run_fse_correction(configure_with_main=False)
 
         output_directory = FilesManager.get_fse_correction_outputs_dir() / ws_name
         self.assertEqual(
@@ -667,7 +667,7 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
             patch("mvesuvio.default_config.experiment_template.run_fse_correction.logger") as logger,
             patch("mvesuvio.default_config.experiment_template.run_fse_correction.general_helpers.make_summarised_log_file"),
         ):
-            run_fse_correction()
+            run_fse_correction(configure_with_main=False)
 
         fse_fitting.assert_not_called()
         logger.warning.assert_called_once()

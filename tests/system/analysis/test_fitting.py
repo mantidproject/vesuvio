@@ -26,7 +26,7 @@ FITTING_INPUTS_PATH = TESTS_ROOT / "data" / "analysis" / "inputs" / "fitting"
 class TestFitting(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
         handle_config.refresh_config_dir_and_contents()
         handle_config.set_default_config_vars()
         cls.benchmark_path = Path(__file__).absolute().parent.parent.parent / "data" / "analysis" / "benchmark" / "fitting" / "gauss_fit"
@@ -42,7 +42,7 @@ class TestFitting(unittest.TestCase):
 
     def tearDown(self) -> None:
         AnalysisDataService.clear()
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
 
     def test_fitting_routine(self):
         fitting_script = handle_config.USER_CONFIG_PATH / "experiment_template" / "run_fitting.py"

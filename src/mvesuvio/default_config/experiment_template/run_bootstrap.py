@@ -35,7 +35,7 @@ def _run_fse_correction_with_injected_workspaces(back_ws_path: str = "", front_w
     fse_namespace = runpy.run_path(str(RUN_FSE_CORRECTION_PATH), run_name="run_bootstrap_fse_correction")
     fse_namespace["BackwardFSEFittingInputs"].overwrite_analysis_input_workspace = back_ws_path
     fse_namespace["ForwardFSEFittingInputs"].overwrite_analysis_input_workspace = front_ws_path
-    fse_namespace["run_fse_correction"]()
+    fse_namespace["run_fse_correction"](configure_with_main=False)
 
 
 def _run_fitting_with_injected_workspaces(back_ws_path: str = "", front_ws_path: str = ""):
@@ -44,7 +44,7 @@ def _run_fitting_with_injected_workspaces(back_ws_path: str = "", front_ws_path:
     fitting_namespace["BackwardFittingInputs"].minimal_output = True
     fitting_namespace["ForwardFittingInputs"].overwrite_analysis_input_workspace = front_ws_path
     fitting_namespace["ForwardFittingInputs"].minimal_output = True
-    fitting_namespace["run_fitting"]()
+    fitting_namespace["run_fitting"](configure_with_main=False)
 
 
 def _find_workspace_path_for_sample_index(directory: Path, sample_index: int) -> Path | None:
@@ -89,4 +89,5 @@ def run_bootstrap():
 
 
 if (__name__ == "__main__") or (__name__ == "mantidqt.widgets.codeeditor.execution"):
+    FilesManager.reset_experiment_dir()
     run_bootstrap()

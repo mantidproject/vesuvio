@@ -28,6 +28,11 @@ class FilesManager:
         return cls._experiment_dir
 
     @classmethod
+    def reset_experiment_dir(cls) -> None:
+        """Clear the override so the cached experiment directory is used."""
+        cls._experiment_dir = None
+
+    @classmethod
     def _get_experiment_subdir(cls, name: str) -> Path:
         subdir = cls.get_experiment_dir() / name
         subdir.mkdir(parents=True, exist_ok=True)

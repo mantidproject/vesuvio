@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, Mock, call, patch
 import numpy as np
 from mantid.simpleapi import AnalysisDataService, CreateWorkspace, GroupWorkspaces, Integration, Rebin, RenameWorkspace
 
+from mvesuvio.default_config.experiment_template import run_reduction
 from mvesuvio.default_config.experiment_template.run_reduction import ForwardAnalysisInputs
 from mvesuvio.globals import Masking, Mode, ModeRunning, ScatteringType, Tags
 from mvesuvio.util import reduction_helpers
@@ -17,6 +18,32 @@ class TestReductionHelpers(unittest.TestCase):
         patcher = patch.object(reduction_helpers, "y_space_reduction", return_value=(MagicMock(), MagicMock(), MagicMock()))
         self.mock_y_space_reduction = patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_run_reduction_resets_override_only_when_configuring(self):
+        self.addCleanup(FilesManager.reset_experiment_dir)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            override = Path(temp_dir) / "override"
+            for configure_with_main in (True, False):
+                with self.subTest(configure_with_main=configure_with_main):
+                    FilesManager.set_experiment_dir(override)
+                    with (
+                        patch("mvesuvio.util.handle_config.read_cached_var", return_value="/cached/experiment"),
+                        patch.object(run_reduction.mvesuvio, "main", side_effect=RuntimeError("stop configuration")) as configure,
+                        patch.object(run_reduction.BackwardAnalysisInputs, "run_this_scattering_type", False),
+                        patch.object(run_reduction.ForwardAnalysisInputs, "run_this_scattering_type", False),
+                        patch.object(reduction_helpers, "init_analysis_algorithm", side_effect=RuntimeError("stop reduction")),
+                    ):
+                        expected_error = "stop configuration" if configure_with_main else "stop reduction"
+                        with self.assertRaisesRegex(RuntimeError, expected_error):
+                            run_reduction.run_reduction(configure_with_main=configure_with_main)
+
+                        if configure_with_main:
+                            configure.assert_called_once()
+                            self.assertEqual(configure.call_args.args[0].experiment_dir, str(Path(run_reduction.__file__).parent))
+                            self.assertEqual(FilesManager.get_experiment_dir(), Path("/cached/experiment"))
+                        else:
+                            configure.assert_not_called()
+                            self.assertEqual(FilesManager.get_experiment_dir(), override)
 
     def test_save_plots_from_outputs_skips_minimal_output(self):
         with tempfile.TemporaryDirectory() as temp_dir, patch.object(reduction_helpers.plt, "subplots") as mock_subplots:
@@ -170,7 +197,7 @@ class TestReductionHelpers(unittest.TestCase):
             self.assertFalse((FilesManager.get_experiment_dir() / "fse_correction_inputs").exists())
 
             AnalysisDataService.clear()
-            FilesManager._experiment_dir = None
+            FilesManager.reset_experiment_dir()
 
     def test_save_fitting_input_workspaces_uses_override_workspace_when_present_in_ads(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -214,7 +241,7 @@ class TestReductionHelpers(unittest.TestCase):
             self.assertTrue(all("reduction_outputs" in path for path in saved_paths))
 
             AnalysisDataService.clear()
-            FilesManager._experiment_dir = None
+            FilesManager.reset_experiment_dir()
 
     def test_save_fitting_input_workspaces_falls_back_when_override_not_in_ads(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -255,7 +282,7 @@ class TestReductionHelpers(unittest.TestCase):
             self.assertTrue(all("reduction_outputs" in path for path in saved_paths))
 
             AnalysisDataService.clear()
-            FilesManager._experiment_dir = None
+            FilesManager.reset_experiment_dir()
 
     def test_save_fitting_input_workspaces_ignores_missing_inputs_class(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -269,7 +296,7 @@ class TestReductionHelpers(unittest.TestCase):
             self.assertFalse((FilesManager.get_experiment_dir() / "fitting_inputs").exists())
 
             AnalysisDataService.clear()
-            FilesManager._experiment_dir = None
+            FilesManager.reset_experiment_dir()
 
     def test_convert_dict_to_table(self):
         d = {"H": {"label": "H", "mass": 1, "intensity": 1}}
