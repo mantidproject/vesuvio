@@ -17,12 +17,8 @@ runs:
       run: pixi run -e vesuvio-developer default-analysis-inputs
       shell: bash
 
-    - name: Run mvesuvio unit tests
-      run: pixi run -e vesuvio-developer test-unit-coverage
-      shell: bash
-    
-    - name: Run mvesuvio system tests
-      run: pixi run -e vesuvio-developer test-system-coverage
+    - name: Run mvesuvio tests
+      run: pixi run -e vesuvio-developer test-coverage
       shell: bash
 
     - name: Send coverage report to Coveralls
