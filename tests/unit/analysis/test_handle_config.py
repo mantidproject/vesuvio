@@ -158,14 +158,17 @@ class TestHandleConfig(unittest.TestCase):
                 handle_config.refresh_config_dir_and_contents()
             self.assertEqual(models_path.read_text(), "custom models")
 
-    def test_refresh_config_dir_and_contents_preserves_custom_bootstrap(self):
+    def test_refresh_config_dir_and_contents_overwrites_bootstrap_file(self):
         with tempfile.TemporaryDirectory() as tempdir:
             script_path = Path(tempdir, "experiment_template", "run_bootstrap.py")
             script_path.parent.mkdir()
             script_path.write_text("custom bootstrap")
             with patch.object(handle_config, "USER_CONFIG_PATH", Path(tempdir)):
                 handle_config.refresh_config_dir_and_contents()
-            self.assertEqual(script_path.read_text(), "custom bootstrap")
+            self.assertEqual(
+                script_path.read_text(),
+                Path(handle_config.PACKAGE_CONFIG_PATH, "experiment_template", "run_bootstrap.py").read_text(),
+            )
 
     def test_refresh_config_dir_and_contents_overwrites_fse_correction_file(self):
         with tempfile.TemporaryDirectory() as tempdir:
