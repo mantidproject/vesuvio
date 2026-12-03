@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from mantid.api import AnalysisDataService
 from mantid.kernel import logger
-from mantid.simpleapi import Load, SumSpectra
+from mantid.simpleapi import CloneWorkspace, DeleteWorkspace, Load, SumSpectra
 
 from mvesuvio.globals import Mode, ModeRunning, ScatteringType, Tags
 from mvesuvio.util.files_manager import FilesManager
@@ -127,6 +127,33 @@ def pass_data_into_ws(dataX, dataY, dataE, ws):
 def extractWS(ws):
     """Directly extracts data from a workspace into arrays."""
     return ws.extractX(), ws.extractY(), ws.extractE()
+
+
+def weighted_average_spectra(ws, output_workspace=None):
+    """Average by inverse variance, or equally over nonzero finite points when all errors are absent."""
+    dataY = ws.extractY()
+    dataE = ws.extractE()
+
+    # Set errors to unit so SumSpectra can handle data without errors.
+    no_errors = np.all(dataE == 0)
+    if no_errors:
+        ws_input = CloneWorkspace(InputWorkspace=ws, OutputWorkspace=ws.name() + "_unit_errors")
+        for index in range(ws_input.getNumberHistograms()):
+            ws_input.dataE(index)[:] = np.where((dataY[index] != 0) & np.isfinite(dataY[index]), 1.0, 0.0)
+    else:
+        ws_input = ws
+
+    ws_avg = SumSpectra(
+        InputWorkspace=ws_input,
+        WeightedSum=True,
+        MultiplyBySpectra=False,
+        OutputWorkspace=output_workspace if output_workspace is not None else ws.name() + "_avg",
+    )
+
+    if no_errors:
+        DeleteWorkspace(ws_input)
+        ws_avg.dataE(0)[:] = 0
+    return ws_avg
 
 
 def print_table_workspace(table, precision=3):

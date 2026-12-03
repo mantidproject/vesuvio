@@ -264,3 +264,31 @@ class TestGeneralHelpers(unittest.TestCase):
                 general_helpers.make_summarised_log_file()
 
         error.assert_called_once_with("Mantid log file not available. Unable to produce a summarized log file for this routine.")
+
+
+class TestWeightedAverageSpectra(unittest.TestCase):
+    def tearDown(self):
+        AnalysisDataService.clear()
+
+    def test_absent_errors_use_equal_weights_and_ignore_masked_bins(self):
+        data_y = np.array([[1.0, 0.0, 0.0], [3.0, 4.0, 0.0], [0.0, np.nan, 0.0]])
+        ws = CreateWorkspace(DataX=[0, 1, 2, 3], DataY=data_y, DataE=np.zeros((3, 3)), NSpec=3, OutputWorkspace="boot_average")
+
+        actual = general_helpers.weighted_average_spectra(ws)
+
+        np.testing.assert_allclose(actual.extractY(), [[2.0, 4.0, 0.0]])
+        np.testing.assert_array_equal(actual.extractE(), 0)
+        np.testing.assert_equal(ws.extractY(), data_y)
+        np.testing.assert_array_equal(ws.extractE(), 0)
+        self.assertEqual(actual.name(), "boot_average_avg")
+        self.assertNotIn("boot_average_unit_errors", AnalysisDataService.getObjectNames())
+
+    def test_provided_errors_keep_inverse_variance_weighting(self):
+        ws = CreateWorkspace(
+            DataX=[0, 1, 2], DataY=np.array([[2, 0], [4, 8]]), DataE=np.array([[1, 0], [2, 2]]), NSpec=2, OutputWorkspace="weighted_average"
+        )
+
+        actual = general_helpers.weighted_average_spectra(ws)
+
+        np.testing.assert_allclose(actual.extractY(), [[2.4, 8.0]])
+        np.testing.assert_allclose(actual.extractE(), [[1 / np.sqrt(1.25), 2.0]])

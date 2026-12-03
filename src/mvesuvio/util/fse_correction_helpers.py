@@ -26,12 +26,7 @@ def save_fse_corrected_outputs(candidate: str, ws_resolution: Workspace, ws_corr
     ws_corrected_resolution = CloneWorkspace(
         InputWorkspace=ws_resolution, OutputWorkspace=corrected_candidate + RESOLUTION_WORKSPACE_SUFFIX
     )
-    ws_joy_avg = SumSpectra(
-        InputWorkspace=ws_corrected_joy,
-        WeightedSum=True,
-        MultiplyBySpectra=False,
-        OutputWorkspace=corrected_candidate + JOY_AVG_WORKSPACE_SUFFIX,
-    )
+    ws_joy_avg = general_helpers.weighted_average_spectra(ws_corrected_joy, output_workspace=corrected_candidate + JOY_AVG_WORKSPACE_SUFFIX)
 
     for workspace in (ws_corrected_resolution, ws_corrected_joy, ws_joy_avg):
         SaveNexus(InputWorkspace=workspace, Filename=str(output_directory / f"{workspace.name()}.nxs"))

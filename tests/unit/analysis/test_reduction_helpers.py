@@ -966,6 +966,39 @@ class TestReductionHelpers(unittest.TestCase):
             reduction_helpers.mask_time_of_flight_bins_with_zeros("workspace", inputs)
 
 
+class TestNormaliseSpectra(unittest.TestCase):
+    def tearDown(self):
+        AnalysisDataService.clear()
+
+    def test_normalises_spectra_and_propagates_errors(self):
+        data_y = np.array([[1.0, 3.0], [2.0, 2.0]])
+        data_e = np.array([[0.2, 0.4], [0.1, 0.3]])
+        ws = CreateWorkspace(DataX=[0, 1, 2], DataY=data_y, DataE=data_e, NSpec=2, Distribution=True, OutputWorkspace="normalise_input")
+
+        actual = reduction_helpers.normalise_spectra(ws)
+
+        np.testing.assert_allclose(actual.extractY(), [[0.25, 0.75], [0.5, 0.5]])
+        expected_e = np.sqrt((data_e / 4) ** 2 + (data_y * np.sqrt(np.sum(data_e**2, axis=1))[:, None] / 16) ** 2)
+        np.testing.assert_allclose(actual.extractE(), expected_e)
+        np.testing.assert_array_equal(ws.extractY(), data_y)
+        np.testing.assert_array_equal(ws.extractE(), data_e)
+        self.assertEqual(actual.name(), "normalise_input_norm")
+        self.assertNotIn("temp_integral", AnalysisDataService.getObjectNames())
+
+    def test_zero_error_and_fully_masked_spectra_remain_zero(self):
+        data_y = np.array([[1.0, 3.0], [2.0, 0.0], [0.0, 0.0]])
+        ws = CreateWorkspace(
+            DataX=[0, 1, 2], DataY=data_y, DataE=np.zeros_like(data_y), NSpec=3, Distribution=True, OutputWorkspace="normalise_boot"
+        )
+
+        actual = reduction_helpers.normalise_spectra(ws)
+
+        np.testing.assert_allclose(actual.extractY(), [[0.25, 0.75], [1.0, 0.0], [0.0, 0.0]])
+        np.testing.assert_array_equal(actual.extractE(), 0)
+        np.testing.assert_array_equal(ws.extractY(), data_y)
+        np.testing.assert_array_equal(ws.extractE(), 0)
+
+
 class TestRebinMaskedWeighted(unittest.TestCase):
     def tearDown(self):
         AnalysisDataService.clear()
@@ -996,6 +1029,44 @@ class TestRebinMaskedWeighted(unittest.TestCase):
         np.testing.assert_allclose(actual.extractY(), [[1.0, 5.0], [3.0, 8.0]])
         expected_e = [[0.2, 0.2], [0.2 / np.sqrt(2), 0.2]]
         np.testing.assert_allclose(actual.extractE(), expected_e)
+
+    def test_zero_error_rebin_uses_equal_weights_and_excludes_masked_bins(self):
+        data_y = np.array([[1.0, 3.0, 0.0, 7.0], [0.0, 0.0, 6.0, 8.0]])
+        ws = CreateWorkspace(
+            DataX=[0, 1, 2, 3, 4], DataY=data_y, DataE=np.zeros((2, 4)), NSpec=2, Distribution=True, OutputWorkspace="boot_rebin"
+        )
+
+        actual = reduction_helpers.rebin_masked_weighted(ws, [0, 2, 4], "_weighted_rebin")
+
+        np.testing.assert_allclose(actual.extractY(), [[2.0, 7.0], [0.0, 7.0]])
+        np.testing.assert_array_equal(actual.extractE(), 0)
+        np.testing.assert_array_equal(ws.extractY(), data_y)
+        np.testing.assert_array_equal(ws.extractE(), 0)
+
+    def test_zero_signal_with_nonzero_error_is_not_masked(self):
+        ws = CreateWorkspace(
+            DataX=[0.5, 1.5], DataY=[0.0, 4.0], DataE=[1.0, 1.0], NSpec=1, Distribution=True, OutputWorkspace="zero_signal"
+        )
+
+        actual = reduction_helpers.rebin_masked_weighted(ws, [0, 2, 2], "_weighted_rebin")
+
+        np.testing.assert_allclose(actual.extractY(), [[2.0]])
+        np.testing.assert_allclose(actual.extractE(), [[1 / np.sqrt(2)]])
+
+    def test_zero_error_rebin_weights_partial_bin_overlaps(self):
+        ws = CreateWorkspace(
+            DataX=[0, 1, 2],
+            DataY=np.array([[2.0, 6.0], [0.0, 6.0]]),
+            DataE=np.zeros((2, 2)),
+            NSpec=2,
+            Distribution=True,
+            OutputWorkspace="boot_partial_rebin",
+        )
+
+        actual = reduction_helpers.rebin_masked_weighted(ws, [0.5, 1, 1.5], "_weighted_rebin")
+
+        np.testing.assert_allclose(actual.extractY(), [[4.0], [6.0]])
+        np.testing.assert_array_equal(actual.extractE(), 0)
 
 
 class TestReplaceZerosWithNcp(unittest.TestCase):
@@ -1046,6 +1117,8 @@ class TestYSpaceReduction(unittest.TestCase):
         joy.name.return_value = "tof_joy"
         rebinned = Mock()
         rebinned.name.return_value = "tof_joy_rebin"
+        rebinned.extractY.return_value = np.array([[1.0]])
+        rebinned.extractE.return_value = np.array([[1.0]])
         q_workspace = Mock()
         q_workspace.name.return_value = "tof_q"
         q_replaced_workspace = Mock()
@@ -1074,7 +1147,7 @@ class TestYSpaceReduction(unittest.TestCase):
             patch.object(reduction_helpers, "rebin_masked_weighted", return_value=rebinned) as masked_rebin,
             patch.object(reduction_helpers, "Integration") as integrate,
             patch.object(reduction_helpers, "Divide", return_value=normalised) as divide,
-            patch.object(reduction_helpers, "SumSpectra", return_value=averaged) as sum_spectra,
+            patch.object(reduction_helpers.general_helpers, "weighted_average_spectra", return_value=averaged) as sum_spectra,
             patch.object(reduction_helpers, "replace_zeros_with_ncp", return_value=replaced) as replace_zeros,
             patch.object(reduction_helpers, "symmetrize_weighted_mean") as symmetrize,
             patch.object(reduction_helpers, "DeleteWorkspace") as delete,
@@ -1147,12 +1220,7 @@ class TestYSpaceReduction(unittest.TestCase):
         )
         integrate.assert_called_once_with(rebinned, OutputWorkspace="temp_integral")
         divide.assert_called_once_with(LHSWorkspace=rebinned, RHSWorkspace="temp_integral", OutputWorkspace="tof_joy_rebin_norm")
-        sum_spectra.assert_called_once_with(
-            InputWorkspace=normalised,
-            WeightedSum=True,
-            MultiplyBySpectra=False,
-            OutputWorkspace="tof_joy_rebin_norm_avg",
-        )
+        sum_spectra.assert_called_once_with(normalised)
         replace_zeros.assert_not_called()
         symmetrize.assert_not_called()
         delete.assert_called_once_with("temp_integral")
@@ -1225,12 +1293,7 @@ class TestYSpaceReduction(unittest.TestCase):
         rebin.assert_called_once_with(InputWorkspace=q_workspace, Params=[0, 2, 4], OutputWorkspace="tof_q_rebin")
         masked_rebin.assert_called_once_with(joy, [0, 2, 4], "_rebin")
         symmetrize.assert_called_once_with(normalised)
-        sum_spectra.assert_called_once_with(
-            InputWorkspace=symmetrize.return_value,
-            WeightedSum=True,
-            MultiplyBySpectra=False,
-            OutputWorkspace=symmetrize.return_value.name() + "_avg",
-        )
+        sum_spectra.assert_called_once_with(symmetrize.return_value)
         self.assertEqual(result, (symmetrize.return_value, averaged, q_rebinned))
 
     def _run_with_y_space_workspace(self, do_symmetrisation=False):
@@ -1295,6 +1358,29 @@ class TestYSpaceReduction(unittest.TestCase):
         expected_average_e = 1 / np.sqrt(np.sum(spectrum_weights, axis=0))
         np.testing.assert_allclose(average.extractY()[0], expected_average)
         np.testing.assert_allclose(average.extractE()[0], expected_average_e)
+
+    def test_zero_error_reduction_preserves_masked_spectra_through_normalisation(self):
+        data_y = np.array([[1.0, 2.0, 3.0, 4.0], [4.0, 0.0, 2.0, 2.0], [0.0, 0.0, 0.0, 0.0]])
+        for masked_rebin in (False, True):
+            with self.subTest(masked_rebin=masked_rebin):
+                ws_joy = CreateWorkspace(
+                    DataX=[-2, -1, 0, 1, 2],
+                    DataY=data_y,
+                    DataE=np.zeros((3, 4)),
+                    NSpec=3,
+                    Distribution=True,
+                    OutputWorkspace="boot_joy",
+                )
+                ws_q = CreateWorkspace(DataX=[-2, -1, 0, 1, 2], DataY=[1, 1, 1, 1], DataE=[1, 1, 1, 1], OutputWorkspace="boot_q")
+                inputs = self._inputs(mask_time_of_flight_range="1-2" if masked_rebin else None, do_symmetrisation=True)
+                inputs.range_for_rebinning_in_y_space = [-2, 1, 2]
+                with patch.object(reduction_helpers, "ConvertToYSpace", return_value=(ws_joy, ws_q)):
+                    per_spectrum, average, _ = reduction_helpers.y_space_reduction(ws_q, ws_joy, 1.0, inputs)
+
+                np.testing.assert_allclose(per_spectrum.extractY(), [[0.25, 0.25, 0.25, 0.25], [0.375, 0.25, 0.25, 0.375], [0, 0, 0, 0]])
+                np.testing.assert_allclose(average.extractY(), [[0.3125, 0.25, 0.25, 0.3125]])
+                np.testing.assert_array_equal(per_spectrum.extractE(), 0)
+                np.testing.assert_array_equal(average.extractE(), 0)
 
 
 class TestSymmetrizeWeightedMean(unittest.TestCase):
@@ -1392,6 +1478,16 @@ class TestSymmetrizeWeightedMean(unittest.TestCase):
         dataY[10] = 0
         dataE[10] = 0
         self._assert_symmetrised(dataY, dataE)
+
+    def test_zero_errors_use_equal_weights_and_preserve_masks(self):
+        ws = self._create_ws([0, 2, 0, 4, 6], np.zeros(5))
+
+        sym = reduction_helpers.symmetrize_weighted_mean(ws)
+
+        np.testing.assert_allclose(sym.extractY(), [[6, 3, 0, 3, 6]])
+        np.testing.assert_array_equal(sym.extractE(), 0)
+        np.testing.assert_array_equal(ws.extractY(), [[0, 2, 0, 4, 6]])
+        np.testing.assert_array_equal(ws.extractE(), 0)
 
     def test_raises_for_asymmetric_x(self):
         ws = CreateWorkspace(DataX=np.linspace(-4, 5, 11), DataY=np.ones(11), DataE=np.ones(11), NSpec=1)

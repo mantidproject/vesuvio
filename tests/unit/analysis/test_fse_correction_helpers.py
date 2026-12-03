@@ -31,7 +31,7 @@ class TestFSECorrectionHelpers(unittest.TestCase):
             tempfile.TemporaryDirectory() as temp_dir,
             patch("mvesuvio.util.fse_correction_helpers.FilesManager.get_fse_correction_outputs_dir", return_value=Path(temp_dir)),
             patch("mvesuvio.util.fse_correction_helpers.CloneWorkspace", return_value=ws_corrected_resolution) as clone,
-            patch("mvesuvio.util.fse_correction_helpers.SumSpectra", return_value=ws_joy_avg) as sum_spectra,
+            patch("mvesuvio.util.fse_correction_helpers.general_helpers.weighted_average_spectra", return_value=ws_joy_avg) as average,
             patch("mvesuvio.util.fse_correction_helpers.SaveNexus") as save_nexus,
         ):
             save_fse_corrected_outputs("candidate", ws_resolution, ws_corrected_joy)
@@ -42,12 +42,7 @@ class TestFSECorrectionHelpers(unittest.TestCase):
             InputWorkspace=ws_resolution,
             OutputWorkspace="candidate_corr_ws_resolution",
         )
-        sum_spectra.assert_called_once_with(
-            InputWorkspace=ws_corrected_joy,
-            WeightedSum=True,
-            MultiplyBySpectra=False,
-            OutputWorkspace="candidate_corr_joy_avg",
-        )
+        average.assert_called_once_with(ws_corrected_joy, output_workspace="candidate_corr_joy_avg")
         self.assertEqual(
             save_nexus.call_args_list,
             [
@@ -56,6 +51,26 @@ class TestFSECorrectionHelpers(unittest.TestCase):
                 call(InputWorkspace=ws_joy_avg, Filename=str(output_directory / "candidate_corr_joy_avg.nxs")),
             ],
         )
+
+    def test_saves_zero_error_average_with_candidate_name(self):
+        ws_resolution = CreateWorkspace(DataX=[0, 1, 2], DataY=[1, 1], DataE=[1, 1], OutputWorkspace="resolution")
+        data_y = np.array([[1.0, 0.0], [3.0, 4.0]])
+        ws_corrected_joy = CreateWorkspace(
+            DataX=[0, 1, 2], DataY=data_y, DataE=np.zeros_like(data_y), NSpec=2, OutputWorkspace="different_name"
+        )
+        with (
+            tempfile.TemporaryDirectory() as temp_dir,
+            patch("mvesuvio.util.fse_correction_helpers.FilesManager.get_fse_correction_outputs_dir", return_value=Path(temp_dir)),
+            patch("mvesuvio.util.fse_correction_helpers.SaveNexus") as save_nexus,
+        ):
+            save_fse_corrected_outputs("candidate", ws_resolution, ws_corrected_joy)
+            average = mtd["candidate_corr_joy_avg"]
+            np.testing.assert_allclose(average.extractY(), [[2.0, 4.0]])
+            np.testing.assert_array_equal(average.extractE(), 0)
+            np.testing.assert_array_equal(ws_corrected_joy.extractY(), data_y)
+            saved_average = save_nexus.call_args_list[-1].kwargs
+            self.assertEqual(saved_average["InputWorkspace"].name(), "candidate_corr_joy_avg")
+            self.assertEqual(saved_average["Filename"], str(Path(temp_dir) / "candidate" / "candidate_corr_joy_avg.nxs"))
 
     def test_fse_result_workspace_names_include_fit_mode(self):
         ws_joy = Mock()

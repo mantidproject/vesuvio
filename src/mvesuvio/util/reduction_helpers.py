@@ -631,24 +631,35 @@ def y_space_reduction(
     else:
         ws_joy_rebin = Rebin(InputWorkspace=ws_joy, Params=rebin_pars, OutputWorkspace=ws_joy.name() + REBIN_WORKSPACE_SUFFIX)
 
-    Integration(ws_joy_rebin, OutputWorkspace="temp_integral")
-    ws_joy_rebin = Divide(LHSWorkspace=ws_joy_rebin, RHSWorkspace="temp_integral", OutputWorkspace=ws_joy_rebin.name() + "_norm")
+    ws_joy_rebin = normalise_spectra(ws_joy_rebin)
 
     if inputs.do_symmetrisation:
         ws_joy_rebin = symmetrize_weighted_mean(ws_joy_rebin)
 
-    # Weighted average over spectra
-    ws_joy_rebin_avg = SumSpectra(
-        InputWorkspace=ws_joy_rebin, WeightedSum=True, MultiplyBySpectra=False, OutputWorkspace=ws_joy_rebin.name() + "_avg"
-    )
+    ws_joy_rebin_avg = general_helpers.weighted_average_spectra(ws_joy_rebin)
 
-    DeleteWorkspace("temp_integral")
     return ws_joy_rebin, ws_joy_rebin_avg, ws_q_rebin
+
+
+def normalise_spectra(ws):
+    """Normalise each spectrum by its integral, preserving fully masked spectra."""
+    data_y = ws.extractY()
+    data_e = ws.extractE()
+    masked_spectra = np.all((data_y == 0) & (data_e == 0), axis=1)
+    Integration(ws, OutputWorkspace="temp_integral")
+    ws_norm = Divide(LHSWorkspace=ws, RHSWorkspace="temp_integral", OutputWorkspace=ws.name() + "_norm")
+    for index in np.flatnonzero(masked_spectra).tolist():
+        ws_norm.dataY(index)[:] = 0
+        ws_norm.dataE(index)[:] = 0
+    DeleteWorkspace("temp_integral")
+    return ws_norm
 
 
 def rebin_masked_weighted(ws_joy, rebin_pars, suffix):
     """
     Rebins y-space data with masked (zero) points using Mantid Rebin on weighted sums.
+    When all errors are zero, nonzero finite points are rebinned with equal weights
+    and the output errors remain zero.
     With w=1/E^2 (w=0 for masked points), Rebin gives sum(f*w*Y) and sum(f*w), where f is the
     overlap width of the new and old bin divided by the old bin width. Masked points therefore
     do not contribute.
@@ -656,12 +667,24 @@ def rebin_masked_weighted(ws_joy, rebin_pars, suffix):
     w*Y values then gives var(w*Y sum) = sum(f * w), so that
     var(mean) = sum(f * w) / sum(f * w)^2 = 1 / sum(f * w).
     This is exact for f=1 and slightly conservative for partially overlapping bins, where f^2 < f.
-    Returns the per spectrum workspace and the workspace averaged over spectra.
+    Returns the rebinned per-spectrum workspace.
     """
     dataX, dataY, dataE = extractWS(ws_joy)
 
     # Masked points can be 0 or NaN, in either dataY, dataE or dataX
-    valid = (dataY != 0) & np.isfinite(dataY) & np.isfinite(dataE) & np.isfinite(dataX)
+    no_errors = np.all(dataE == 0)
+    finite_x = np.isfinite(dataX)
+
+    # Handle case where dataX has one more column than dataY (bin edges)
+    if dataX.shape[1] == dataY.shape[1] + 1:
+        finite_x = finite_x[:, :-1] & finite_x[:, 1:]
+    valid = np.isfinite(dataY) & np.isfinite(dataE) & finite_x
+
+    # Handle edge case where all errors are zero by setting valid errors to 1
+    if no_errors:
+        valid &= dataY != 0
+        dataE = np.where(valid, 1, 0)
+
     dataY = np.where(valid, dataY, 0)  # Avoids 0 * NaN
     dataE = np.where(valid, dataE, 0)
 
@@ -686,7 +709,7 @@ def rebin_masked_weighted(ws_joy, rebin_pars, suffix):
     non_empty = w > 0
     safe = np.where(non_empty, w, 1)
     specY = np.where(non_empty, wy / safe, 0)
-    specE = np.where(non_empty, np.sqrt(var) / safe, 0)
+    specE = np.where(non_empty, np.sqrt(var) / safe, 0) if not no_errors else np.zeros_like(specY)
 
     # Use CloneWokspace to copy correct metadata
     ws_rebin = CloneWorkspace(InputWorkspace="temp_wy", OutputWorkspace=ws_joy.name() + suffix)
@@ -715,10 +738,16 @@ def symmetrize_weighted_mean(ws):
     """
     Symmetrizes each spectrum using Mantid WeightedMean on two workspaces:
     one with the lhs of zero reflected onto the rhs and one with the rhs reflected onto the lhs.
-    Needs to have symmetric binning.
+    Needs to have symmetric binning. When all errors are zero, nonzero finite
+    points are averaged equally and output errors remain zero.
     """
     dataX, dataY, dataE = extractWS(ws)
     np.testing.assert_allclose(dataX, -np.flip(dataX, axis=1), atol=1e-8, err_msg="symmetrisation range is not symmetric around zero.")
+
+    # In the case of no errors, set all errors to unit
+    no_errors = np.all(dataE == 0)
+    if no_errors:
+        dataE = np.where((dataY != 0) & np.isfinite(dataY), 1.0, 0.0)
 
     nbins = dataY.shape[1]
     half = nbins // 2
@@ -743,4 +772,9 @@ def symmetrize_weighted_mean(ws):
     # Weighted mean of lhs and rhs
     ws_sym = WeightedMean(InputWorkspace1=ws_lhs, InputWorkspace2=ws_rhs, OutputWorkspace=ws.name() + "_sym")
     DeleteWorkspaces(["temp_lhs_reflected", "temp_rhs_reflected"])
+
+    # If no errors were present in the original data, reset the output errors to zero
+    if no_errors:
+        for index in range(ws_sym.getNumberHistograms()):
+            ws_sym.dataE(index)[:] = 0
     return ws_sym
