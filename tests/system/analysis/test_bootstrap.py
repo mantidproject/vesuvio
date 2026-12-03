@@ -16,7 +16,7 @@ BOOTSTRAP_INPUTS_PATH = TESTS_ROOT / "data" / "analysis" / "inputs" / "bootstrap
 class TestBootstrap(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
         handle_config.refresh_config_dir_and_contents()
         handle_config.set_default_config_vars()
         cls.bootstrap_inputs_path = FilesManager.get_bootstrap_inputs_dir()
@@ -29,11 +29,11 @@ class TestBootstrap(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         # NOTE: Very important to reset experiment directory, otherwise subsequent tests may be affected.
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
         AnalysisDataService.clear()
 
     def test_bootstrap_routine(self):
-        bootstrap_script = handle_config.PACKAGE_CONFIG_PATH / "experiment_template" / "run_bootstrap.py"
+        bootstrap_script = handle_config.USER_CONFIG_PATH / "experiment_template" / "run_bootstrap.py"
         namespace = runpy.run_path(str(bootstrap_script), run_name="test_bootstrap_run_bootstrap")
 
         with patch("matplotlib.pyplot.show"), patch("matplotlib.pyplot.savefig"), patch("matplotlib.figure.Figure.savefig"):
@@ -43,7 +43,7 @@ class TestBootstrap(unittest.TestCase):
             sample_output_dir = self.bootstrap_output_path / f"boot_{sample_index}"
             self.assertTrue(sample_output_dir.is_dir(), f"Bootstrap output missing for sample {sample_index}")
 
-            expected_dirs = {"fitting_inputs", "fitting_outputs", "reduction_outputs"}
+            expected_dirs = {"fitting_outputs", "reduction_outputs", "fse_correction_outputs"}
             actual_dirs = {path.name for path in sample_output_dir.iterdir() if path.is_dir()}
             self.assertSetEqual(
                 expected_dirs,

@@ -227,5 +227,6 @@ def _local_workspace_available(run_number, mode, file_path, output):
 
 
 if (__name__ == "__main__") or (__name__ == "mantidqt.widgets.codeeditor.execution"):
+    FilesManager.reset_experiment_dir()
     mvesuvio.main(ConfigArgInputs(experiment_dir=str(Path(__file__).parent), ip_dir=""))
     main()

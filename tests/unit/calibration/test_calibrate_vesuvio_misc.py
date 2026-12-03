@@ -1,12 +1,32 @@
+import runpy
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 
 from mvesuvio.util.calibration_helpers import EVSMiscFunctions, InvalidDetectors
+from mvesuvio.util.files_manager import FilesManager
 
 
 class TestVesuvioCalibrationMisc(unittest.TestCase):
+    def test_calibration_script_resets_override_before_configuring(self):
+        self.addCleanup(FilesManager.reset_experiment_dir)
+        script = Path(__file__).resolve().parents[3] / "src/mvesuvio/default_config/experiment_template/run_calibration.py"
+        with (
+            tempfile.TemporaryDirectory() as temp_dir,
+            patch("mvesuvio.util.handle_config.read_cached_var", return_value="/cached/experiment"),
+            patch("mvesuvio.main", side_effect=RuntimeError("stop configuration")) as configure,
+        ):
+            FilesManager.set_experiment_dir(temp_dir)
+            with self.assertRaisesRegex(RuntimeError, "stop configuration"):
+                runpy.run_path(str(script), run_name="__main__")
+
+            configure.assert_called_once()
+            self.assertEqual(configure.call_args.args[0].experiment_dir, str(script.parent))
+            self.assertEqual(FilesManager.get_experiment_dir(), Path("/cached/experiment"))
+
     def test_generate_header_function_gaussian(self):
         header = EVSMiscFunctions.generate_fit_function_header("Gaussian")
         self.assertEqual({"Height": "Height", "Width": "Sigma", "Position": "PeakCentre"}, header)

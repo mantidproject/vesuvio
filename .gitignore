@@ -15,3 +15,6 @@ figures/
 
 # Mac OS X Finder
 .DS_Store
+
+# Output files
+*outputs/

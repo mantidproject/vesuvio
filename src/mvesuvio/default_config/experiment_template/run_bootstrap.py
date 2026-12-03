@@ -18,6 +18,7 @@ from mvesuvio.util.files_manager import FilesManager
 # This is intended as a bootstrap workflow for sample-by-sample reduction, not a fully polished user-facing CLI.
 
 RUN_REDUCTION_PATH = Path(__file__).with_name("run_reduction.py")
+RUN_FSE_CORRECTION_PATH = Path(__file__).with_name("run_fse_correction.py")
 RUN_FITTING_PATH = Path(__file__).with_name("run_fitting.py")
 
 
@@ -30,13 +31,20 @@ def _run_reduction_with_injected_workspaces(back_ws_path: str = "", front_ws_pat
     reduction_namespace["run_reduction"](configure_with_main=False)
 
 
+def _run_fse_correction_with_injected_workspaces(back_ws_path: str = "", front_ws_path: str = ""):
+    fse_namespace = runpy.run_path(str(RUN_FSE_CORRECTION_PATH), run_name="run_bootstrap_fse_correction")
+    fse_namespace["BackwardFSEFittingInputs"].overwrite_analysis_input_workspace = back_ws_path
+    fse_namespace["ForwardFSEFittingInputs"].overwrite_analysis_input_workspace = front_ws_path
+    fse_namespace["run_fse_correction"](configure_with_main=False)
+
+
 def _run_fitting_with_injected_workspaces(back_ws_path: str = "", front_ws_path: str = ""):
     fitting_namespace = runpy.run_path(str(RUN_FITTING_PATH), run_name="run_bootstrap_fitting")
     fitting_namespace["BackwardFittingInputs"].overwrite_analysis_input_workspace = back_ws_path
     fitting_namespace["BackwardFittingInputs"].minimal_output = True
     fitting_namespace["ForwardFittingInputs"].overwrite_analysis_input_workspace = front_ws_path
     fitting_namespace["ForwardFittingInputs"].minimal_output = True
-    fitting_namespace["run_fitting"]()
+    fitting_namespace["run_fitting"](configure_with_main=False)
 
 
 def _find_workspace_path_for_sample_index(directory: Path, sample_index: int) -> Path | None:
@@ -73,6 +81,7 @@ def run_bootstrap():
         FilesManager.set_experiment_dir(bootstrap_outputs_directory / ("boot_" + str(sample_index)))
         AnalysisDataService.clear()
         _run_reduction_with_injected_workspaces(str(back_ws_path), str(front_ws_path))
+        _run_fse_correction_with_injected_workspaces(str(back_ws_path), str(front_ws_path))
         _run_fitting_with_injected_workspaces(str(back_ws_path), str(front_ws_path))
         plt.close("all")
         sample_index += 1
@@ -80,4 +89,5 @@ def run_bootstrap():
 
 
 if (__name__ == "__main__") or (__name__ == "mantidqt.widgets.codeeditor.execution"):
+    FilesManager.reset_experiment_dir()
     run_bootstrap()
