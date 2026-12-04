@@ -2,10 +2,10 @@ import unittest
 from os import path
 
 import numpy as np
-import scipy.constants
-import scipy.stats
 from mantid.api import AlgorithmFactory, WorkspaceGroup
 from mantid.simpleapi import mtd
+from scipy.constants import h as planck_constant
+from scipy.constants import m_n as neutron_mass
 
 from mvesuvio.calibrate_fit import EVSCalibrationFit
 from mvesuvio.globals import Mode, PeakType
@@ -22,26 +22,19 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
         AlgorithmFactory.subscribe(EVSCalibrationFit)
 
     def setUp(self):
-        self._function = "Voigt"
         test_directory = path.dirname(path.dirname(path.dirname(__file__)))
         self._parameter_file = path.join(test_directory, "data", "calibration", "IP0005.par")
-        self._calibrated_params = self.load_ip_file()
-        self._energy_estimates = np.array([EVSGlobals.ENERGY_ESTIMATE])
-        self._alg = None
+        self._calibrated_params = self.load_ip_file(self._parameter_file)
 
-        # Switches set to none and activated when configuring each calibration load.
-        self._L0_fit_active = None
+        self._output_workspace = None
+        self._run_range = None
+        self._energy_estimates = None
+        self._function = None
+        self._mode = None
+        self._spec_range = None
         self._E1_fit_active = None
-        self._current_run = None
-
-        # Lists in order of call of EVSCalibrationFit in the EVSCalibrationAnalysis function
-        self._mode = [Mode.FOIL_OUT]
-        self._spec_range = [EVSGlobals.FRONTSCATTERING_RANGE]
-        self._E1_fit = [False]
-        self._L0_fit = [False]
 
     def test_fit_bragg_peaks_copper(self):
-        self._spec_range = [EVSGlobals.DETECTOR_RANGE]
         self._setup_copper_test()
         self._output_workspace = "copper_bragg_peak_fit"
 
@@ -50,7 +43,6 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
         self._assert_fitted_positions_match_expected(expected_values, params_table, {15: TestConstants.IGNORE_DETECTOR})
 
     def test_fit_bragg_peaks_lead(self):
-        self._spec_range = [EVSGlobals.DETECTOR_RANGE]
         self._setup_lead_test()
         self._output_workspace = "lead_bragg_peak_fit"
 
@@ -63,10 +55,10 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
     def test_fit_peaks_copper_E1(self):
         self._setup_copper_test()
         self._E1_fit_active = True
-        self._E1_fit = [True]
         self._run_range = self._frontscattering_samples
         self._output_workspace = "copper_peak_fit"
-        self._mode = [Mode.SINGLE_DIFFERENCE]
+        self._mode = Mode.SINGLE_DIFFERENCE
+        self._spec_range = EVSGlobals.FRONTSCATTERING_RANGE
 
         expected_values = self._calculate_energy_peak_positions()
         params_table = self._run_evs_calibration_fit(PeakType.RECOIL.value)
@@ -75,10 +67,10 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
     def test_fit_peaks_lead_E1(self):
         self._setup_lead_test()
         self._E1_fit_active = True
-        self._E1_fit = [True]
         self._run_range = self._frontscattering_samples
         self._output_workspace = "lead_peak_fit"
-        self._mode = [Mode.SINGLE_DIFFERENCE]
+        self._mode = Mode.SINGLE_DIFFERENCE
+        self._spec_range = EVSGlobals.FRONTSCATTERING_RANGE
 
         expected_values = self._calculate_energy_peak_positions()
         params_table = self._run_evs_calibration_fit(PeakType.RECOIL.value)
@@ -86,7 +78,6 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
 
     def test_fit_frontscattering_uranium(self):
         self._setup_uranium_test()
-        self._spec_range = [EVSGlobals.FRONTSCATTERING_RANGE]
         self._load_uranium_fit_workspaces(
             EVSGlobals.U_FRONTSCATTERING_SAMPLE,
             EVSGlobals.U_FRONTSCATTERING_BACKGROUND,
@@ -100,7 +91,6 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
 
     def test_fit_backscattering_uranium(self):
         self._setup_uranium_test()
-        self._spec_range = [EVSGlobals.BACKSCATTERING_RANGE]
         self._load_uranium_fit_workspaces(
             EVSGlobals.U_BACKSCATTERING_SAMPLE,
             EVSGlobals.U_BACKSCATTERING_BACKGROUND,
@@ -149,8 +139,8 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
             "Energy": self._energy_estimates,
             "CreateOutput": False,
             "Function": self._function,
-            "Mode": self._mode[0],
-            "SpectrumRange": self._spec_range[0],
+            "Mode": self._mode,
+            "SpectrumRange": self._spec_range,
             "PeakType": peak_type,
         }
 
@@ -180,7 +170,8 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
         Using the calibrated values to calculate the expected
         position of the L0/L1/E1 peak in time of flight.
         """
-        lower, upper = self._spec_range[0][0] - EVSGlobals.DETECTOR_RANGE[0], self._spec_range[0][1] - EVSGlobals.DETECTOR_RANGE[0] + 1
+        lower = self._spec_range[0] - EVSGlobals.DETECTOR_RANGE[0]
+        upper = self._spec_range[1] - EVSGlobals.DETECTOR_RANGE[0] + 1
 
         L0 = self._calibrated_params["L0"][lower:upper]
         L1 = self._calibrated_params["L1"][lower:upper]
@@ -188,13 +179,13 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
         thetas = self._calibrated_params["theta"][lower:upper]
         r_theta = EVSMiscFunctions.calculate_r_theta(self._mass, thetas)
 
-        t0 /= 1e6
+        t0 = t0 / 1e6
 
         energy_estimates = np.copy(self._energy_estimates)
         energy_estimates = energy_estimates.reshape(1, energy_estimates.size).T
         energy_estimates = energy_estimates * EVSGlobals.MEV_CONVERSION
 
-        v1 = np.sqrt(2 * energy_estimates / scipy.constants.m_n)
+        v1 = np.sqrt(2 * energy_estimates / neutron_mass)
         tof = ((L0 * r_theta + L1) / v1) + t0
         tof *= 1e6
 
@@ -210,7 +201,7 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
         t0 = self._calibrated_params["t0"]
         thetas = self._calibrated_params["theta"]
 
-        t0 /= 1e6
+        t0 = t0 / 1e6
 
         d_spacings = np.copy(self._d_spacings)
         d_spacings.sort()
@@ -218,10 +209,13 @@ class TestEVSCalibrationFit(EVSCalibrationTest):
         d_spacings = d_spacings.reshape(1, d_spacings.size).T
 
         lambdas = 2 * d_spacings * np.sin(np.radians(thetas) / 2)
-        tof = (lambdas * scipy.constants.m_n * (L0 + L1)) / scipy.constants.h + t0
+        tof = (lambdas * neutron_mass * (L0 + L1)) / planck_constant + t0
         tof *= 1e6
 
         return tof
+
+    def tearDown(self):
+        mtd.clear()
 
 
 if __name__ == "__main__":

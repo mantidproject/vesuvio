@@ -9,7 +9,7 @@ from mantid.simpleapi import mtd
 
 from mvesuvio.calibrate_analysis import EVSCalibrationAnalysis
 from mvesuvio.calibrate_fit import EVSCalibrationFit
-from mvesuvio.globals import Mode, PeakType, SharedParameterFitType
+from mvesuvio.globals import PeakType, SharedParameterFitType
 from mvesuvio.util.calibration_helpers import EVSGlobals
 from tests.testhelpers.calibration.algorithms import create_algorithm
 from tests.testhelpers.calibration.system_test_base import EVSCalibrationTest, TestConstants
@@ -26,16 +26,16 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def setUp(self):
         test_directory = path.dirname(path.dirname(path.dirname(__file__)))
         self._parameter_file = path.join(test_directory, "data", "calibration", "IP0005.par")
-        self._calibrated_params = self.load_ip_file()
-        self._iterations = 1
-        self._alg = None
+        self._calibrated_params = self.load_ip_file(self._parameter_file)
 
-        # Switches set to none and activated when configuring each calibration load.
-        self._L0_fit_active = None
-        self._E1_fit_active = None
-        self._current_run = None
+        self._output_workspace = None
+        self._run_range = None
+        self._background = None
+        self._mass = None
+        self._d_spacings = None
+        self._iterations = None
+        self._L0_fit = None
 
-        self._L0_fit = [False]
         self._run_calibration_fit = EVSCalibrationAnalysis._run_calibration_fit
         self._run_calibration_fit_patcher = patch.object(
             EVSCalibrationAnalysis,
@@ -48,6 +48,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper(self):
         self._setup_copper_test()
         self._output_workspace = "copper_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         params_table = self._run_evs_calibration_analysis()
 
@@ -64,6 +66,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_lead(self):
         self._setup_lead_test()
         self._output_workspace = "lead_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         params_table = self._run_evs_calibration_analysis()
 
@@ -77,6 +81,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_niobium(self):
         self._setup_niobium_test()
         self._output_workspace = "niobium_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         params_table = self._run_evs_calibration_analysis()
 
@@ -140,6 +146,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper_with_uranium(self):
         self._setup_copper_test()
         self._output_workspace = "copper_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         params_table = self._run_evs_calibration_analysis()
 
@@ -156,6 +164,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_lead_with_uranium(self):
         self._setup_lead_test()
         self._output_workspace = "lead_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         params_table = self._run_evs_calibration_analysis()
 
@@ -169,18 +179,9 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper_with_l0_calc(self):
         self._setup_copper_test()
         self._load_l0_workspaces()
-        self._L0_fit = [True, True, True, False, False, False]
+        self._iterations = 1
+        self._L0_fit = True
         self._output_workspace = "copper_analysis_test"
-        self._mode = [Mode.FOIL_OUT, Mode.FOIL_OUT, Mode.FOIL_OUT, Mode.FOIL_OUT, Mode.SINGLE_DIFFERENCE, Mode.SINGLE_DIFFERENCE]
-        self._spec_range = [
-            EVSGlobals.FRONTSCATTERING_RANGE,
-            EVSGlobals.FRONTSCATTERING_RANGE,
-            EVSGlobals.BACKSCATTERING_RANGE,
-            EVSGlobals.DETECTOR_RANGE,
-            EVSGlobals.BACKSCATTERING_RANGE,
-            EVSGlobals.FRONTSCATTERING_RANGE,
-        ]
-        self._E1_fit = [False, False, False, False, True, True]
 
         params_table = self._run_evs_calibration_analysis()
 
@@ -197,9 +198,7 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper_with_multiple_iterations(self):
         self._setup_copper_test()
         self._iterations = 2
-        self._mode = [Mode.FOIL_OUT, Mode.SINGLE_DIFFERENCE, Mode.SINGLE_DIFFERENCE]
-        self._spec_range = [EVSGlobals.DETECTOR_RANGE, EVSGlobals.BACKSCATTERING_RANGE, EVSGlobals.FRONTSCATTERING_RANGE]
-        self._E1_fit = [False, True, True]
+        self._L0_fit = False
         self._output_workspace = "copper_analysis_test"
 
         params_table = self._run_evs_calibration_analysis()
@@ -220,6 +219,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper_create_output(self):
         self._setup_copper_test()
         self._output_workspace = "copper_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         self._create_evs_calibration_alg()
         self._alg.setProperty("CreateOutput", True)
@@ -238,6 +239,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper_create_invalid_detectors_specified(self):
         self._setup_copper_test()
         self._output_workspace = "copper_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         self._create_evs_calibration_alg()
         self._alg.setProperty(
@@ -261,6 +264,8 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
     def test_copper_with_individual_and_global_fit(self):
         self._setup_copper_test()
         self._output_workspace = "copper_analysis_test"
+        self._iterations = 1
+        self._L0_fit = False
 
         self._create_evs_calibration_alg()
         self._alg.setProperty("SharedParameterFitType", "Both")
@@ -275,7 +280,7 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
             }
         )
         self._assert_parameters_match_expected(params_table, detector_specific_r_tols)
-        self._assert_E1_parameters_match_expected(params_table, 3e-3, "Both")
+        self._assert_E1_parameters_match_expected(params_table, 3e-3, SharedParameterFitType.BOTH.value)
 
     def _run_calibration_fit_with_local_workspaces(self, algorithm, **kwargs):
         spectrum_range = kwargs["SpectrumRange"]
@@ -356,7 +361,7 @@ class TestEVSCalibrationAnalysis(EVSCalibrationTest):
             "Mass": self._mass,
             "DSpacings": self._d_spacings,
             "Iterations": self._iterations,
-            "CalculateL0": True in self._L0_fit,
+            "CalculateL0": self._L0_fit,
         }
 
         self._alg = create_algorithm("EVSCalibrationAnalysis", **args)
