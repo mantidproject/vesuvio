@@ -33,7 +33,17 @@ from mantid.simpleapi import (
 )
 
 from mvesuvio.analysis_reduction import VesuvioAnalysisRoutine
-from mvesuvio.globals import Masking, ModeRunning, ScatteringType, Tags
+from mvesuvio.globals import (
+    JOY_AVG_WORKSPACE_SUFFIX,
+    JOY_WORKSPACE_SUFFIX,
+    Q_WORKSPACE_SUFFIX,
+    REBIN_WORKSPACE_SUFFIX,
+    RESOLUTION_WORKSPACE_SUFFIX,
+    Masking,
+    ModeRunning,
+    ScatteringType,
+    Tags,
+)
 from mvesuvio.util import fitting_helpers, general_helpers, handle_config
 from mvesuvio.util.constraints_transport import serialize_constraints
 from mvesuvio.util.files_manager import FilesManager
@@ -233,7 +243,7 @@ def init_analysis_algorithm(ws_name: str, inputs_class: type[BackwardAnalysisInp
     profiles_table = create_profiles_table(ws_name + "_initial_parameters", inputs_class)
     instrument_parameters_file = str(FilesManager.get_instrument_parameters_dir() / inputs_class.instrument_parameters_file)
 
-    scattering_type = general_helpers._get_scattering_type(inputs_class)
+    scattering_type = general_helpers.get_scattering_type(inputs_class)
 
     if scattering_type == ScatteringType.FORWARD:
         inputs_class.chosen_mass_index = 0
@@ -376,7 +386,7 @@ def load_input_ws(input_class: type[BackwardAnalysisInputs | ForwardAnalysisInpu
 def store_input_ws_if_not_on_path(
     inputs_class: type[BackwardAnalysisInputs | ForwardAnalysisInputs],
 ) -> tuple[Path, Path]:
-    scattering_type = general_helpers._get_scattering_type(inputs_class)
+    scattering_type = general_helpers.get_scattering_type(inputs_class)
 
     if scattering_type == ScatteringType.BACKWARD:
         raw_path = FilesManager.get_reduction_inputs_dir() / FilesManager.get_backward_raw_filename()
@@ -471,8 +481,6 @@ def save_ws_from_load_vesuvio(runs, mode, ipfile, ws_path):
 def save_fitting_input_workspaces(
     analysis_inputs: type[BackwardAnalysisInputs | ForwardAnalysisInputs] | None,
 ) -> None:
-    fitting_inputs_dir = FilesManager.get_fitting_inputs_dir()
-    fitting_inputs_dir.mkdir(parents=True, exist_ok=True)
     if analysis_inputs is None:
         logger.warning("Could not save derived fitting workspaces because the inputs class was not provided.")
         return
@@ -502,17 +510,19 @@ def save_fitting_input_workspaces(
         analysis_inputs.range_for_rebinning_in_y_space,
     )
 
-    ws_lighest_data, ws_lighest_ncp = fitting_helpers.isolate_lighest_mass_data(
+    ws_lighest_data, ws_lighest_ncp, lightest_mass = fitting_helpers.isolate_lighest_mass_data(
         ws_to_fit,
         ws_to_fit_ncps,
         analysis_inputs.subtract_calculated_fse_from_data,
     )
 
-    ws_joy, ws_joy_avg = y_space_reduction(ws_lighest_data, ws_lighest_ncp, analysis_inputs)
+    ws_joy, ws_joy_avg, ws_q = y_space_reduction(ws_lighest_data, ws_lighest_ncp, lightest_mass, analysis_inputs)
 
-    SaveNexus(ws_resolution, str(fitting_inputs_dir / f"{workspace_name}_ws_resolution.nxs"))
-    SaveNexus(ws_joy, str(fitting_inputs_dir / f"{workspace_name}_joy.nxs"))
-    SaveNexus(ws_joy_avg, str(fitting_inputs_dir / f"{workspace_name}_joy_avg.nxs"))
+    output_directory = FilesManager.get_reduction_outputs_dir()
+    SaveNexus(ws_resolution, str(output_directory / f"{workspace_name}{RESOLUTION_WORKSPACE_SUFFIX}.nxs"))
+    SaveNexus(ws_joy, str(output_directory / f"{workspace_name}{JOY_WORKSPACE_SUFFIX}.nxs"))
+    SaveNexus(ws_joy_avg, str(output_directory / f"{workspace_name}{JOY_AVG_WORKSPACE_SUFFIX}.nxs"))
+    SaveNexus(ws_q, str(output_directory / f"{workspace_name}{Q_WORKSPACE_SUFFIX}.nxs"))
 
 
 def mask_time_of_flight_bins_with_zeros(ws_name, inputs_class: type[BackwardAnalysisInputs | ForwardAnalysisInputs]):
@@ -588,9 +598,13 @@ def create_profiles_table(name, ai):
     return table
 
 
-def y_space_reduction(wsTOF, ws_ncp, inputs: type[BackwardAnalysisInputs | ForwardAnalysisInputs]):
+def y_space_reduction(
+    wsTOF,
+    ws_ncp,
+    lightest_mass: float,
+    inputs: type[BackwardAnalysisInputs | ForwardAnalysisInputs],
+):
     """Seperate procedures depending on masking specified."""
-    mass0 = inputs.masses[0]
     ncp = ws_ncp.extractY()
 
     rebin_pars = inputs.range_for_rebinning_in_y_space
@@ -598,34 +612,54 @@ def y_space_reduction(wsTOF, ws_ncp, inputs: type[BackwardAnalysisInputs | Forwa
     if inputs.mask_time_of_flight_range and inputs.mask_zeros_with == Masking.NCP:
         wsTOF = replace_zeros_with_ncp(wsTOF, ncp)
 
-    ws_joy = ConvertToYSpace(wsTOF, Mass=mass0, OutputWorkspace=wsTOF.name() + "_joy")
+    ws_joy, ws_q = ConvertToYSpace(
+        wsTOF,
+        Mass=lightest_mass,
+        OutputWorkspace=wsTOF.name() + JOY_WORKSPACE_SUFFIX,
+        QWorkspace=wsTOF.name() + Q_WORKSPACE_SUFFIX,
+    )
+
+    # Rebin QWorkspace with same parameters as y-space workspace
+    # Not perfect, but it outputs a good approximation
+    ws_q_rebin = Rebin(InputWorkspace=ws_q, Params=rebin_pars, OutputWorkspace=ws_q.name() + REBIN_WORKSPACE_SUFFIX)
 
     if inputs.mask_time_of_flight_range and inputs.mask_zeros_with == Masking.NAN:
         # NOTE: Technically this rebin is general and gives the same result as Rebin when
         # no zeros are present in dataY, but I didn't make this the default path
         # because it can be confusing.
-        ws_joy_rebin = rebin_masked_weighted(ws_joy, rebin_pars, "_rebin")
+        ws_joy_rebin = rebin_masked_weighted(ws_joy, rebin_pars, REBIN_WORKSPACE_SUFFIX)
     else:
-        ws_joy_rebin = Rebin(InputWorkspace=ws_joy, Params=rebin_pars, OutputWorkspace=ws_joy.name() + "_rebin")
+        ws_joy_rebin = Rebin(InputWorkspace=ws_joy, Params=rebin_pars, OutputWorkspace=ws_joy.name() + REBIN_WORKSPACE_SUFFIX)
 
-    Integration(ws_joy_rebin, OutputWorkspace="temp_integral")
-    ws_joy_rebin = Divide(LHSWorkspace=ws_joy_rebin, RHSWorkspace="temp_integral", OutputWorkspace=ws_joy_rebin.name() + "_norm")
-
-    # Weighted average over spectra
-    ws_joy_rebin_avg = SumSpectra(
-        InputWorkspace=ws_joy_rebin, WeightedSum=True, MultiplyBySpectra=False, OutputWorkspace=ws_joy_rebin.name() + "_avg"
-    )
+    ws_joy_rebin = normalise_spectra(ws_joy_rebin)
 
     if inputs.do_symmetrisation:
-        ws_joy_rebin_avg = symmetrize_weighted_mean(ws_joy_rebin_avg)
+        ws_joy_rebin = symmetrize_weighted_mean(ws_joy_rebin)
 
+    ws_joy_rebin_avg = general_helpers.weighted_average_spectra(ws_joy_rebin)
+
+    return ws_joy_rebin, ws_joy_rebin_avg, ws_q_rebin
+
+
+def normalise_spectra(ws):
+    """Normalise each spectrum by its integral, preserving fully masked spectra."""
+    data_y = ws.extractY()
+    data_e = ws.extractE()
+    masked_spectra = np.all((data_y == 0) & (data_e == 0), axis=1)
+    Integration(ws, OutputWorkspace="temp_integral")
+    ws_norm = Divide(LHSWorkspace=ws, RHSWorkspace="temp_integral", OutputWorkspace=ws.name() + "_norm")
+    for index in np.flatnonzero(masked_spectra).tolist():
+        ws_norm.dataY(index)[:] = 0
+        ws_norm.dataE(index)[:] = 0
     DeleteWorkspace("temp_integral")
-    return ws_joy_rebin, ws_joy_rebin_avg
+    return ws_norm
 
 
 def rebin_masked_weighted(ws_joy, rebin_pars, suffix):
     """
     Rebins y-space data with masked (zero) points using Mantid Rebin on weighted sums.
+    When all errors are zero, nonzero finite points are rebinned with equal weights
+    and the output errors remain zero.
     With w=1/E^2 (w=0 for masked points), Rebin gives sum(f*w*Y) and sum(f*w), where f is the
     overlap width of the new and old bin divided by the old bin width. Masked points therefore
     do not contribute.
@@ -633,12 +667,24 @@ def rebin_masked_weighted(ws_joy, rebin_pars, suffix):
     w*Y values then gives var(w*Y sum) = sum(f * w), so that
     var(mean) = sum(f * w) / sum(f * w)^2 = 1 / sum(f * w).
     This is exact for f=1 and slightly conservative for partially overlapping bins, where f^2 < f.
-    Returns the per spectrum workspace and the workspace averaged over spectra.
+    Returns the rebinned per-spectrum workspace.
     """
     dataX, dataY, dataE = extractWS(ws_joy)
 
     # Masked points can be 0 or NaN, in either dataY, dataE or dataX
-    valid = (dataY != 0) & np.isfinite(dataY) & np.isfinite(dataE) & np.isfinite(dataX)
+    no_errors = np.all(dataE == 0)
+    finite_x = np.isfinite(dataX)
+
+    # Handle case where dataX has one more column than dataY (bin edges)
+    if dataX.shape[1] == dataY.shape[1] + 1:
+        finite_x = finite_x[:, :-1] & finite_x[:, 1:]
+    valid = np.isfinite(dataY) & np.isfinite(dataE) & finite_x
+
+    # Handle edge case where all errors are zero by setting valid errors to 1
+    if no_errors:
+        valid &= dataY != 0
+        dataE = np.where(valid, 1, 0)
+
     dataY = np.where(valid, dataY, 0)  # Avoids 0 * NaN
     dataE = np.where(valid, dataE, 0)
 
@@ -663,7 +709,7 @@ def rebin_masked_weighted(ws_joy, rebin_pars, suffix):
     non_empty = w > 0
     safe = np.where(non_empty, w, 1)
     specY = np.where(non_empty, wy / safe, 0)
-    specE = np.where(non_empty, np.sqrt(var) / safe, 0)
+    specE = np.where(non_empty, np.sqrt(var) / safe, 0) if not no_errors else np.zeros_like(specY)
 
     # Use CloneWokspace to copy correct metadata
     ws_rebin = CloneWorkspace(InputWorkspace="temp_wy", OutputWorkspace=ws_joy.name() + suffix)
@@ -690,12 +736,18 @@ def replace_zeros_with_ncp(ws, ncp):
 
 def symmetrize_weighted_mean(ws):
     """
-    Symmetrizes workspace using Mantid WeightedMean on two workspaces:
+    Symmetrizes each spectrum using Mantid WeightedMean on two workspaces:
     one with the lhs of zero reflected onto the rhs and one with the rhs reflected onto the lhs.
-    Needs to have symmetric binning.
+    Needs to have symmetric binning. When all errors are zero, nonzero finite
+    points are averaged equally and output errors remain zero.
     """
     dataX, dataY, dataE = extractWS(ws)
-    np.testing.assert_allclose(dataX, -np.flip(dataX, axis=1), atol=1e-8, err_msg="symmetrisatino range is not symmetric around zero.")
+    np.testing.assert_allclose(dataX, -np.flip(dataX, axis=1), atol=1e-8, err_msg="symmetrisation range is not symmetric around zero.")
+
+    # In the case of no errors, set all errors to unit
+    no_errors = np.all(dataE == 0)
+    if no_errors:
+        dataE = np.where((dataY != 0) & np.isfinite(dataY), 1.0, 0.0)
 
     nbins = dataY.shape[1]
     half = nbins // 2
@@ -720,4 +772,9 @@ def symmetrize_weighted_mean(ws):
     # Weighted mean of lhs and rhs
     ws_sym = WeightedMean(InputWorkspace1=ws_lhs, InputWorkspace2=ws_rhs, OutputWorkspace=ws.name() + "_sym")
     DeleteWorkspaces(["temp_lhs_reflected", "temp_rhs_reflected"])
+
+    # If no errors were present in the original data, reset the output errors to zero
+    if no_errors:
+        for index in range(ws_sym.getNumberHistograms()):
+            ws_sym.dataE(index)[:] = 0
     return ws_sym

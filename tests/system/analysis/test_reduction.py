@@ -12,7 +12,7 @@ from mvesuvio.util.files_manager import FilesManager
 class TestReduction(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
         handle_config.refresh_config_dir_and_contents()
         handle_config.set_default_config_vars()
         cls.benchmark_path = Path(__file__).absolute().parent.parent.parent / "data" / "analysis" / "benchmark" / "reduction"
@@ -25,7 +25,7 @@ class TestReduction(unittest.TestCase):
 
     def tearDown(self) -> None:
         AnalysisDataService.clear()
-        FilesManager._experiment_dir = None
+        FilesManager.reset_experiment_dir()
 
     def test_reduction_routine(self):
         reduction_script = handle_config.USER_CONFIG_PATH / "experiment_template" / "run_reduction.py"

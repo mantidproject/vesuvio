@@ -28,6 +28,11 @@ class FilesManager:
         return cls._experiment_dir
 
     @classmethod
+    def reset_experiment_dir(cls) -> None:
+        """Clear the override so the cached experiment directory is used."""
+        cls._experiment_dir = None
+
+    @classmethod
     def _get_experiment_subdir(cls, name: str) -> Path:
         subdir = cls.get_experiment_dir() / name
         subdir.mkdir(parents=True, exist_ok=True)
@@ -36,7 +41,7 @@ class FilesManager:
     get_reduction_outputs_dir = partialmethod(_get_experiment_subdir, "reduction_outputs")
     get_reduction_inputs_dir = partialmethod(_get_experiment_subdir, "reduction_inputs")
     get_fitting_outputs_dir = partialmethod(_get_experiment_subdir, "fitting_outputs")
-    get_fitting_inputs_dir = partialmethod(_get_experiment_subdir, "fitting_inputs")
+    get_fse_correction_outputs_dir = partialmethod(_get_experiment_subdir, "fse_correction_outputs")
     get_calibration_inputs_dir = partialmethod(_get_experiment_subdir, "calibration_inputs")
     get_bootstrap_inputs_dir = partialmethod(_get_experiment_subdir, "boot_inputs")
     get_bootstrap_outputs_dir = partialmethod(_get_experiment_subdir, "boot_outputs")
