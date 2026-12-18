@@ -513,7 +513,6 @@ def save_fitting_input_workspaces(
     ws_lighest_data, ws_lighest_ncp, lightest_mass = fitting_helpers.isolate_lighest_mass_data(
         ws_to_fit,
         ws_to_fit_ncps,
-        analysis_inputs.subtract_calculated_fse_from_data,
     )
 
     ws_joy, ws_joy_avg, ws_q = y_space_reduction(ws_lighest_data, ws_lighest_ncp, lightest_mass, analysis_inputs)

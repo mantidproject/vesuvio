@@ -339,7 +339,6 @@ class TestFittingInputsRoundTrip(unittest.TestCase):
         ForwardAnalysisInputs.name_of_subtracted_workspace = "front"
         ForwardAnalysisInputs.overwrite_analysis_input_workspace = ""
         ForwardAnalysisInputs.number_of_iterations_for_corrections = 0
-        ForwardAnalysisInputs.subtract_calculated_fse_from_data = False
         ForwardAnalysisInputs.do_symmetrisation = False
 
         def fake_y_space_reduction(ws_data, ws_ncp, lightest_mass, inputs):

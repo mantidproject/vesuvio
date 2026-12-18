@@ -35,7 +35,7 @@ def create_table_for_fse_fit_parameters(
     return table
 
 
-def isolate_lighest_mass_data(initial_ws, ws_group_ncp, subtract_fse=True):
+def isolate_lighest_mass_data(initial_ws, ws_group_ncp):
     # NOTE: Minus() is not used so it does not change dataE.
 
     ws_ncp_names = [n for n in ws_group_ncp.getNames() if n.endswith("ncp")]
@@ -45,27 +45,12 @@ def isolate_lighest_mass_data(initial_ws, ws_group_ncp, subtract_fse=True):
     ws_lighest_ncp_name = ws_ncp_names[masses.index(lightest_mass)]
     ws_lighest_ncp = mtd[ws_lighest_ncp_name]
     ws_total_ncp = mtd[ws_total_ncp_name]
-    suffix = "_m0"
-
     # Main subtraction.
     isolated_data_y = initial_ws.extractY() - (ws_total_ncp.extractY() - ws_lighest_ncp.extractY())
 
-    if subtract_fse:
-        suffix += "_-fse"
-        ws_lighest_fse = mtd[ws_lighest_ncp_name.replace("ncp", "fse")]
-
-        isolated_data_y -= ws_lighest_fse.extractY()
-
-        # Subtract from fitted ncp.
-        ws_lighest_ncp_y = ws_lighest_ncp.extractY()
-        ws_lighest_ncp_y -= ws_lighest_fse.extractY()
-        ws_lighest_ncp = CloneWorkspace(ws_lighest_ncp, OutputWorkspace=ws_lighest_ncp.name() + "_-fse")
-        _write_data_y_into_ws(ws_lighest_ncp_y, ws_lighest_ncp)
-        SumSpectra(ws_lighest_ncp.name(), OutputWorkspace=ws_lighest_ncp.name() + "_sum")
-
     # Preserve masked values.
     isolated_data_y[initial_ws.extractY() == 0] = 0
-    ws_lighest_data = CloneWorkspace(initial_ws, OutputWorkspace=initial_ws.name() + suffix)
+    ws_lighest_data = CloneWorkspace(initial_ws, OutputWorkspace=initial_ws.name() + "_m0")
     _write_data_y_into_ws(isolated_data_y, ws_lighest_data)
     SumSpectra(ws_lighest_data.name(), OutputWorkspace=ws_lighest_data.name() + "_sum")
 
