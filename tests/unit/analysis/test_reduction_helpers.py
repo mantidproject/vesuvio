@@ -178,17 +178,19 @@ class TestReductionHelpers(unittest.TestCase):
                     reduction_helpers.fitting_helpers,
                     "isolate_lighest_mass_data",
                     return_value=(MagicMock(), MagicMock(), 12.0),
-                ),
+                ) as isolate_lightest_mass,
+                patch.object(ForwardAnalysisInputs, "subtract_calculated_fse_from_data", True, create=True),
             ):
                 ForwardAnalysisInputs.name = "front"
                 ForwardAnalysisInputs.name_of_subtracted_workspace = "front"
                 ForwardAnalysisInputs.overwrite_analysis_input_workspace = ""
                 ForwardAnalysisInputs.run_this_scattering_type = True
                 ForwardAnalysisInputs.number_of_iterations_for_corrections = 0
-                ForwardAnalysisInputs.subtract_calculated_fse_from_data = False
-
                 reduction_helpers.save_fitting_input_workspaces(ForwardAnalysisInputs)
 
+            isolate_lightest_mass.assert_called_once()
+            self.assertEqual([arg.name() for arg in isolate_lightest_mass.call_args.args], ["front_0", "front_0_ncp_group"])
+            self.assertEqual(isolate_lightest_mass.call_args.kwargs, {})
             self.mock_y_space_reduction.assert_called_once()
             self.assertEqual(self.mock_y_space_reduction.call_args.args[2:], (12.0, ForwardAnalysisInputs))
             self.assertEqual(mock_save_nexus.call_count, 4)
@@ -229,7 +231,6 @@ class TestReductionHelpers(unittest.TestCase):
             ):
                 ForwardAnalysisInputs.run_this_scattering_type = True
                 ForwardAnalysisInputs.number_of_iterations_for_corrections = 0
-                ForwardAnalysisInputs.subtract_calculated_fse_from_data = False
                 ForwardAnalysisInputs.overwrite_analysis_input_workspace = "override_front"
                 ForwardAnalysisInputs.name_of_subtracted_workspace = "front_subtracted"
 
@@ -270,7 +271,6 @@ class TestReductionHelpers(unittest.TestCase):
             ):
                 ForwardAnalysisInputs.run_this_scattering_type = True
                 ForwardAnalysisInputs.number_of_iterations_for_corrections = 0
-                ForwardAnalysisInputs.subtract_calculated_fse_from_data = False
                 ForwardAnalysisInputs.overwrite_analysis_input_workspace = "override_front"
                 ForwardAnalysisInputs.name_of_subtracted_workspace = "front_subtracted"
 

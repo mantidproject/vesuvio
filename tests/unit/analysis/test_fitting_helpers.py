@@ -27,7 +27,7 @@ class TestFittingHelpers(unittest.TestCase):
         np.testing.assert_allclose([table.cell(row, 1) for row in range(4)], [5.0, 3.0, 1.5, 1.25])
         np.testing.assert_allclose([table.cell(row, 2) for row in range(4)], [0.2, 0.3, 0.1, 0.0])
 
-    def test_isolate_lighest_mass_data_no_fse_subtraction(self):
+    def test_isolate_lighest_mass_data(self):
         np.random.seed(0)
 
         data_x = np.linspace(0, 10, 100).reshape(1, -1)
@@ -48,7 +48,7 @@ class TestFittingHelpers(unittest.TestCase):
         ws_data = CreateWorkspace(DataX=data_x, DataY=data, DataE=1.5 * data_e, NSpec=1, UnitX="some_unit")
         ncp_group = GroupWorkspaces([ws_ncp3, ws_ncp2, ws_ncp1, ws_total])
 
-        ws_res, ws_res_ncp, lightest_mass = fitting_helpers.isolate_lighest_mass_data(ws_data, ncp_group, False)
+        ws_res, ws_res_ncp, lightest_mass = fitting_helpers.isolate_lighest_mass_data(ws_data, ncp_group)
 
         ws_expected = ws_data - ws_ncp2 - ws_ncp3
         ws_expected.dataY(0)[:10] = 0
@@ -57,45 +57,6 @@ class TestFittingHelpers(unittest.TestCase):
         np.testing.assert_allclose(ws_res.extractE(), ws_data.extractE())
         np.testing.assert_allclose(ws_res.extractX(), ws_data.extractX())
         np.testing.assert_allclose(ws_res_ncp.extractY(), ws_ncp1.extractY())
-        np.testing.assert_allclose(ws_res_ncp.extractE(), ws_ncp1.extractE())
-        np.testing.assert_allclose(ws_res_ncp.extractX(), ws_ncp1.extractX())
-        self.assertEqual(lightest_mass, 1.0)
-
-    def test_isolate_lighest_mass_data_with_fse_subtraction(self):
-        np.random.seed(0)
-
-        dataX = np.linspace(0, 10, 100).reshape(1, -1)
-        dataE = np.full_like(dataX, 0.1)
-        ws_ncp1 = CreateWorkspace(
-            DataX=dataX, DataY=np.exp(-((dataX - 3) ** 2)), DataE=dataE, NSpec=1, UnitX="some_unit", OutputWorkspace="_1_ncp"
-        )
-        ws_ncp2 = CreateWorkspace(
-            DataX=dataX, DataY=np.exp(-((dataX - 7) ** 2)), DataE=dataE, NSpec=1, UnitX="some_unit", OutputWorkspace="_2_ncp"
-        )
-        ws_ncp3 = CreateWorkspace(
-            DataX=dataX, DataY=np.exp(-((dataX - 8) ** 2)), DataE=dataE, NSpec=1, UnitX="some_unit", OutputWorkspace="_3_ncp"
-        )
-        ws_total = ws_ncp1 + ws_ncp2 + ws_ncp3
-        RenameWorkspace(ws_total, "_total_ncp")
-        data = ws_total.extractY() + (np.random.random(100) - 0.5) * 0.5
-        ws_data = CreateWorkspace(DataX=dataX, DataY=data, DataE=1.5 * dataE, NSpec=1, UnitX="some_unit")
-        ncp_group = GroupWorkspaces([ws_ncp3, ws_ncp2, ws_ncp1, ws_total])
-        ws_fse1 = CreateWorkspace(
-            DataX=dataX,
-            DataY=0.4 * np.sin(dataX) * np.exp(-((dataX - 3) ** 2)),
-            DataE=0.5 * dataE,
-            NSpec=1,
-            UnitX="some_unit",
-            OutputWorkspace="_1_fse",
-        )
-
-        ws_res, ws_res_ncp, lightest_mass = fitting_helpers.isolate_lighest_mass_data(ws_data, ncp_group, True)
-
-        ws_expected = ws_data - ws_ncp2 - ws_ncp3 - ws_fse1
-        np.testing.assert_allclose(ws_res.extractY(), ws_expected.extractY())
-        np.testing.assert_allclose(ws_res.extractE(), ws_data.extractE())
-        np.testing.assert_allclose(ws_res.extractX(), ws_data.extractX())
-        np.testing.assert_allclose(ws_res_ncp.extractY(), ws_ncp1.extractY() - ws_fse1.extractY())
         np.testing.assert_allclose(ws_res_ncp.extractE(), ws_ncp1.extractE())
         np.testing.assert_allclose(ws_res_ncp.extractX(), ws_ncp1.extractX())
         self.assertEqual(lightest_mass, 1.0)
