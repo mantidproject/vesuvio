@@ -19,12 +19,12 @@ build:
 
 requirements:
   build:
-    - python {{ python }}
+    - python >=3.10
     - setuptools
     - versioningit
 
   run:
-    - python {{ python }}
+    - python >=3.10
     - mantid
     - matplotlib
     - iminuit
