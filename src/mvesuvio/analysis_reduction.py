@@ -475,7 +475,7 @@ class VesuvioAnalysisRoutine(PythonAlgorithm):
         E0 = self._E0[self._row_being_fit, 6:-6]
         JOfY = JOfY[:, 6:-6]
 
-        FSE = -JOfY_third_derivative * widths**4 / deltaQ * 0.72
+        FSE = -JOfY_third_derivative * widths**4 / deltaQ / 3
 
         NCP = intensities * (JOfY + FSE) * E0 * E0 ** (-0.92) * masses / deltaQ
         FSE = intensities * FSE * E0 * E0 ** (-0.92) * masses / deltaQ
